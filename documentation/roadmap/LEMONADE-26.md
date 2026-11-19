@@ -6,7 +6,7 @@ management, §3.4, §8 llama.cpp provenance, §13 decision log).
 
 | | |
 |---|---|
-| Target upstream release | **Lemonade v2026.46.2** (2026-11-11) — already present in nix-amd-ai's flake (`pkgs/lemonade/version.nix = "2026.46.2"`, verified 2026-11-19) |
+| Target upstream release | **Lemonade v2026.46.2** (2026-11-11) — already present in nix-amd-ai's flake (`pkgs/lemonade/version.nix = "2026.46.2"`, verified 2026-11-19). **Owner decision 2026-11-19:** take what the shared flake carries and track its weekly bumps — re-lock as each nix-amd-ai bump lands rather than vendoring a newer release in-tree; the target moves to whatever upstream pins at image-cut time |
 | Current appliance engine | **lemond 11.5.2** (verified on lemonseed1, appliance 20261108.07, Gemma-4-31B on Strix Halo / Vulkan) |
 | Current pin | our `flake.lock` holds nix-amd-ai at rev `35469da` (2026-08-09); llama.cpp b10273 (CPU/Vulkan) / b10236 (CUDA, own source build) |
 | nix-amd-ai upstream | **now carries 2026.46.2**; it dropped its own llama.cpp pins on 2026-11-13 and follows nixpkgs' `llama-cpp` (build 12110), so `backend_versions.json` reports a real build number again |
