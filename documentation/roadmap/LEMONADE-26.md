@@ -6,16 +6,24 @@ management, §3.4, §8 llama.cpp provenance, §13 decision log).
 
 | | |
 |---|---|
-| Target upstream release | **Lemonade v2026.46.2** (2026-11-11) |
+| Target upstream release | **Lemonade v2026.46.2** (2026-11-11) — already present in nix-amd-ai's flake (`pkgs/lemonade/version.nix = "2026.46.2"`, verified 2026-11-19) |
 | Current appliance engine | **lemond 11.5.2** (verified on lemonseed1, appliance 20261108.07, Gemma-4-31B on Strix Halo / Vulkan) |
-| Current pin | nix-amd-ai flake rev from 2026-08-10; llama.cpp b10273 (CPU/Vulkan) / b10236 (CUDA, own source build) |
-| nix-amd-ai upstream | already at Lemonade **2026.45.3** with llama.cpp b11382; 46.2 not yet present there |
+| Current pin | our `flake.lock` holds nix-amd-ai at rev `35469da` (2026-08-09); llama.cpp b10273 (CPU/Vulkan) / b10236 (CUDA, own source build) |
+| nix-amd-ai upstream | **now carries 2026.46.2**; it dropped its own llama.cpp pins on 2026-11-13 and follows nixpkgs' `llama-cpp` (build 12110), so `backend_versions.json` reports a real build number again |
 
-Upstream changed its versioning scheme mid-2026 (`11.x` → `v2026.MM.NN`,
-roughly weekly). 46.2 shipped two days after its three `candidate-` tags, so the
-first cut of this plan should prefer **46.3** or a settled 46.2 once nix-amd-ai
-carries it (or vendor the upstream source build in-tree per the open question in
-DESIGN §12.8).
+Upstream releases weekly (`v2026.MM.NN`). 46.2 is the container-backends
+release this plan targets; **47.1 shipped 2026-11-18** with its own breaking
+changes (see "When we later move past 46.2" below), and a `candidate-48.0` is
+already open — do not chase the weekly head. nix-amd-ai's update workflow bumps
+its Lemonade pin automatically, so each of our lock updates should be reviewed
+as its own re-baseline, not rolled up silently.
+
+Upstream replaced lemond's native DS4 backend with a container in 46.2
+(`ds4:rocm` → `kyuz0/strix-halo-ds4-toolbox`, PR #3710). Our appliance does not
+borrow the `ds4` recipe (no ds4/strata wiring in `lemond.nix`; only llamacpp
+`*_bin`s), so we are unaffected — but see nix-amd-ai issue #285: hosts that DO
+borrow it via the shared flake break silently. We consume that flake, so any
+future use of its `hardware.amd-npu.strata` module inherits that hazard.
 
 ---
 
@@ -109,7 +117,7 @@ Lemonade 2026.46.2 headline items that matter to Lemonseed:
 | `catalog.py` `select_backend()` | vendor-derived `cuda`/`vulkan`/`cpu` | Backend id becomes first-class and may be a container id (`llamacpp:nathanw`, …) |
 | `chat_ready.py` | `lemonade pull` / `lemonade load` CLI subprocesses; `Popen` bookkeeping for cancel | HTTP jobs: `/v1/pull` + `/v1/downloads` |
 | `model_store.py` | lemond storage meters + LRU eviction via API | Unchanged shape; still CP-owned policy |
-| `lemond_client.py` | SDK 1.0.10 subclass | Expect an SDK refresh; re-verify `/v1/health` / `/v1/models` field drift |
+| `lemond_client.py` | SDK 1.0.10 subclass (latest on PyPI as of 2026-11-19) | Expect an SDK refresh; re-verify `/v1/health` / `/v1/models` field drift |
 | `lemond.nix` | `LEMONADE_DEFAULTS_PATH` + boot-time jq re-apply; three Nix-built `*_bin` backends | Config keys review; `*_bin` bridge behavior must be re-verified on 46.2 |
 
 ---
@@ -121,8 +129,10 @@ Lemonade 2026.46.2 headline items that matter to Lemonseed:
 The mechanical, must-do cut that makes every later phase possible. **It does
 not touch the llama.cpp pin.**
 
-1. Bump the nix-amd-ai flake pin (or vendor the build) to the chosen Lemonade
-   release; keep `withWebApp = false; withDesktopApp = false`.
+1. Bump to the chosen Lemonade release by updating the flake input —
+   `nix flake lock --update-input nix-amd-ai` (our lock holds it at rev
+   `35469da`, 2026-08-09; upstream's flake already carries 46.2, so no
+   vendoring is needed); keep `withWebApp = false; withDesktopApp = false`.
 2. **Keep the existing native llama.cpp builds unchanged** (b10273/b10236). Do
    not chase b11846/b11836. The native `*_bin` wiring stays exactly as it is.
 3. **Native-bridge gate (the "just works" test):** verify on the Strix box and
@@ -132,7 +142,10 @@ not touch the llama.cpp pin.**
    legacy builds as the bridge. If it refuses or misbehaves → **skip the rest
    of the native bridge work and jump straight to P3's container work**, since
    that is the destination anyway; do not spend the multi-day re-pin exercise
-   on a path we are replacing.
+   on a path we are replacing. Precedent for this stance: nix-amd-ai itself
+   dropped its llama.cpp pins on 2026-11-13 and now follows nixpkgs' build —
+   nobody is chasing llama.cpp pins anymore, so the b10273/b10236 builds must
+   only be *accepted* by 46.2's lemond, never re-pinned.
 4. Adopt the new `/v1/system-info` in `hardware.py`: read `devices.amd_gpu`
    (plan on `virtual_mem_gb`, not `vram_gb`), read `recipes.*.backends[].state`,
    delete `_amd_gpus_llama_cli()` / `_amd_gpus_vulkaninfo()` and their
@@ -279,6 +292,23 @@ Closing the loop on decision 2 — do this only after P3 is validated.
 7. A container-backend load under the lemond unit's existing hardening
    (protects, device policy, `PrivateDevices=false`, `DeviceAllow` list) —
    which carve-outs the socket actually forces.
+
+## 4b. When we later move past 46.2
+
+The lock bump to a future release must re-check these breaking changes that
+47.x and newer have already shipped (verified from the release notes on
+2026-11-19):
+
+1. **`LEMONADE_ADMIN_API_KEY = ""` no longer bypasses authentication** (47.1):
+   a valid `LEMONADE_API_KEY` is mandatory for API/metrics routes — the P1 key
+   setup in §3 must set BOTH keys, not rely on one.
+2. **`/files` returns one entry per GGUF shard** for multi-shard models
+   instead of a single aggregated entry (47.1). Our consumer
+   (`model_store.py` → `lemond_client.model_files()`) sums `size_bytes`, so it
+   should be benign, but verify with a multi-shard model before counting on it.
+3. **MTP speculative decoding auto-enables on supported HRX models** (47.1):
+   changes inference behavior and load memory footprint; re-run the planner's
+   VRAM budget checks (`virtual_mem_gb` carve-out) against a loaded MTP model.
 
 ## 5. Non-goals for this plan
 
