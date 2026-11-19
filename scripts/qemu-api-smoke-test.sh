@@ -1748,8 +1748,14 @@ print("OK: guards re-established after reset (sha %s)" % (g.get("rendered_sha") 
 '
 
 # The control plane's stdout reaches the serial console, so the journal is the
-# record of what it actually did (as opposed to what it now claims).
+# record of what it actually did (as opposed to what it now claims). A QEMU boot
+# writes that transcript to ${LOG}; a skip-boot run against a live appliance has
+# no QEMU child and therefore no serial log at all — the equivalent evidence for
+# those runs is the journal itself, which the VM harness reads over ssh.
 echo "==> Serial log: the control plane rendered the guards and completed the reset"
+if [[ "${SMOKE_SKIP_BOOT:-0}" == "1" ]]; then
+  echo "OK: skip-boot run has no serial transcript (assertions above stand in)"
+else
 if grep -q "owui guards: render failed\|owui guards: write failed\|owui guards: nginx reload failed" "${LOG}"; then
   echo "serial log shows a guard render/write/reload failure:" >&2
   grep -n "owui guards" "${LOG}" | tail -5 >&2 || true
@@ -1769,6 +1775,7 @@ if grep -q "owui reset: failed\|owui reset: LKG restore" "${LOG}"; then
   exit 1
 fi
 echo "OK: guard render + reset recorded in the serial log"
+fi
 
 echo "==> Auth gate: unauthenticated requests must redirect to /login"
 root_unauth_code="$(curl -sS -o /dev/null -D /tmp/qemu-root-unauth.hdr -w '%{http_code}' -H "Host: ${AUTH_HOST}" "http://127.0.0.1:${HOST_PORT}/")"
@@ -3203,6 +3210,12 @@ if [[ -z "${POSTGRES_IMAGE}" || -z "${VALKEY_IMAGE}" ]]; then
   echo "could not read postgres/valkey image names from ${pins_json}" >&2
   exit 1
 fi
+# The image-tag and gateway-wait markers live in the QEMU serial transcript,
+# which a skip-boot run against a live appliance does not have (no QEMU child):
+# guard them so the VM phase is asserted through its own harness instead.
+if [[ "${SMOKE_SKIP_BOOT:-0}" == "1" ]]; then
+  echo "OK: skip-boot — M6.6 S5 boot-path markers come from the VM's install, not a serial log"
+else
 for unit in lemonseed-postgres lemonseed-valkey; do
   case "${unit}" in
     lemonseed-postgres) image_name="${POSTGRES_IMAGE}" ;;
@@ -3226,6 +3239,7 @@ grep -qE 'lemonseed-gateway: control plane (is serving|not serving after)' "${LO
   exit 1
 }
 echo "  ok: the gateway polled the control plane before opening :80"
+fi
 
 # (c) The fallback must not be fetchable from the LAN. Its 404 also proves the
 # location exists as `internal` rather than being absent.
@@ -3241,6 +3255,11 @@ echo "OK: 5xx contract in place; the not-ready page is not directly reachable"
 # produced the pass + both refuse paths against the host-served sets. The
 # markers come from lemonseed-signing-smoke.service via journald -> ttyS0.
 echo "==> Signing smoke: baked trust set, pass + both refuse paths"
+if [[ "${SMOKE_SKIP_BOOT:-0}" == "1" ]]; then
+  # No QEMU child, no serial transcript; the installed VM's verifier ran (or
+  # not) at its own boot and is asserted by the harness phase that boots it.
+  echo "OK: skip-boot — signing-smoke markers are asserted in the QEMU profile run"
+else
 sign_deadline=$((SECONDS + 300))
 sign_ok=false
 while (( SECONDS < sign_deadline )); do
@@ -3295,5 +3314,6 @@ grep -q "lemonseed-signing-smoke: REFUSE tampered-manifest" "${LOG}" && \
   exit 1
 }
 echo "OK: signing smoke — signed set verified, payload tamper and manifest tamper both refused"
+fi
 
 echo "==> QEMU API smoke test PASSED"
