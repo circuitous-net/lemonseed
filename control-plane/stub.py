@@ -3420,6 +3420,7 @@ def _primary_iface() -> Optional[str]:
     try:
         out = subprocess.run(
             ["ip", "route", "get", "1.1.1.1"],
+            check=False,
             capture_output=True, text=True, timeout=2,
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
@@ -3438,6 +3439,7 @@ def _link_mbps(iface: str) -> float:
     try:
         result = subprocess.run(
             ["ethtool", "--json", iface],
+            check=False,
             capture_output=True, text=True, timeout=2,
         )
         entries = json.loads(result.stdout or "[]")
@@ -3463,7 +3465,7 @@ def _counters(iface: str) -> Optional[tuple[int, int]]:
 def _net_bar() -> tuple[Optional[int], Optional[float]]:
     """(display pct, raw link fraction) — either may be None when there is no
     primary interface or the counters are unreadable."""
-    global _net_state  # noqa: PLW0603 — deliberate module-level EWMA state
+    global _net_state
 
     iface = _primary_iface()
     if not iface:

@@ -20,7 +20,6 @@ Probes are deliberately cheap (<2 s) — they run on the supervisor tick.
 from __future__ import annotations
 
 import json
-import os
 import socket
 import subprocess
 import time
@@ -84,7 +83,7 @@ def probe_postgres(
     """pg_isready plus a real SELECT 1 on the app connection. The first catches
     the server wedged before accepting sessions; the second catches a server
     that accepts sessions but cannot answer its own protocol (auth, lockup)."""
-    from db import pg_isready, _connect  # lazy: db.py owns env/credential handling
+    from db import _connect, pg_isready  # lazy: db.py owns env/credential handling
 
     if not pg_isready():
         return False, "pg_isready: no response"
@@ -133,6 +132,7 @@ def probe_docker_health(
     try:
         result = subprocess.run(
             ["docker", "inspect", "-f", "{{.State.Health.Status}}", container],
+            check=False,
             capture_output=True, text=True, timeout=timeout * 3,
         )
     except (OSError, subprocess.TimeoutExpired):

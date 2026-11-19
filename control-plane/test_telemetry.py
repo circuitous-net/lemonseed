@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import stub
 
-
 _NET_CLOCK = {"t": 100.0}
 
 
@@ -94,7 +93,7 @@ class NetBarTests(unittest.TestCase):
             mock.patch.object(stub, "_counters", return_value=(0, 1)),
             mock.patch.object(stub.time, "monotonic", return_value=999.0),
         ):
-            pct, frac = stub._net_bar()
+            pct, _frac = stub._net_bar()
         self.assertIsNotNone(pct)
         self.assertEqual(pct, 52)
 

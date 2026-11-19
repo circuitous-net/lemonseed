@@ -14,7 +14,7 @@ from unittest import mock
 CP = Path(__file__).resolve().parent
 sys.path.insert(0, str(CP))
 
-import health
+import health  # noqa: E402 — after the sys.path insert
 import litellm  # noqa: E402
 from image_pins import digest_ref, tag_ref  # noqa: E402
 
