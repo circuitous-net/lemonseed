@@ -206,6 +206,16 @@ case "${QEMU_GPU:-cpu}" in
       exit 1
     }
     echo "==> GPU passthrough (${QEMU_GPU}): ${GPU_ARGS}"
+    # vfio pins ALL guest RAM at container setup; the distro default memlock
+    # ulimit (8 MiB) fails it with a bare "Cannot allocate memory".
+    locked_kb="$(ulimit -l)"
+    ram_kb=$(( MEM * 1024 ))
+    if (( locked_kb < ram_kb )); then
+      echo "FAIL: memlock limit ${locked_kb} KiB < guest RAM ${MEM} MiB — vfio cannot pin guest RAM." >&2
+      echo "  Fix (permanent, needs a NEW shell to take effect):" >&2
+      echo "    echo '$USER - memlock unlimited' | sudo tee /etc/security/limits.d/70-lemonseed-vfio.conf" >&2
+      exit 1
+    fi
     ;;
   *) echo "Unknown QEMU_GPU '${QEMU_GPU}' (expected cpu|amd|nvidia)" >&2; exit 1 ;;
 esac
