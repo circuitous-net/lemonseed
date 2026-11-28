@@ -33,10 +33,13 @@ case "${PROFILE}" in
     OUT_DIR="${ROOT}/out/appliance-${VERSION}"
     LATEST_LINK="latest"
     ;;
-  appliance-qemu)
-    PACKAGE=".#artifacts-qemu"
-    OUT_DIR="${ROOT}/out/appliance-${VERSION}-qemu"
-    LATEST_LINK="latest-qemu"
+  appliance-qemu|appliance-qemu-amd|appliance-qemu-nvidia)
+    # Suffix mirrors the flake configuration name: -amd/-nvidia carry the GPU
+    # passthrough stacks (QEMU_GPU build variants); none = plain CPU profile.
+    suffix="${PROFILE#appliance-qemu}"
+    PACKAGE=".#artifacts${suffix}"
+    OUT_DIR="${ROOT}/out/appliance-${VERSION}-qemu${suffix}"
+    LATEST_LINK="latest-qemu${suffix}"
     ;;
   *)
     echo "Unknown PROFILE=${PROFILE} (expected appliance|appliance-qemu)" >&2

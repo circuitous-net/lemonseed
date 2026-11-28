@@ -101,6 +101,19 @@ fi
 
 echo "==> Booting ${ARTIFACT_DIR} (serial console, Ctrl-A X to exit)"
 echo "==> User-data disk: ${USERDATA_IMG}"
+
+# GPU passthrough variant (QEMU_GPU=amd|nvidia; default cpu = none).
+# vfio-bind.sh --qemu-args validates every function of the variant is on
+# vfio-pci and prints the matching -device arguments; it also performs the
+# IOMMU-group safety checks. Headless: no ROM, x-vga off.
+GPU_ARGS=""
+if [[ "${QEMU_GPU:-cpu}" != "cpu" ]]; then
+  GPU_ARGS="$(sudo -n "${ROOT}/scripts/vfio-bind.sh" --qemu-args "${QEMU_GPU}" 2>/dev/null)" \
+  || GPU_ARGS="$("${ROOT}/scripts/vfio-bind.sh" --qemu-args "${QEMU_GPU}")" \
+  || { echo "FAIL: vfio bind check failed — run: sudo scripts/vfio-bind.sh ${QEMU_GPU}" >&2; exit 1; }
+  echo "==> GPU passthrough (${QEMU_GPU}): ${GPU_ARGS}"
+fi
+
 # shellcheck disable=SC2086
 exec "${QEMU_BIN}" \
   -machine q35 \
@@ -110,6 +123,7 @@ exec "${QEMU_BIN}" \
   -no-reboot \
   -netdev user,id=net0 \
   -device virtio-net-pci,netdev=net0 \
+  ${GPU_ARGS} \
   ${TPM_ARGS} \
   -kernel "${VMLINUZ}" \
   -initrd "${INITRD}" \

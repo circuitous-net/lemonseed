@@ -127,12 +127,16 @@ in
   # Second virtio disk is the LVM PV candidate (whole-disk for QEMU).
   boot.kernelParams = [ "appliance.storage=/dev/vdb" ];
 
-  # No GPU in the smoke VM — keep the image small and skip GPU driver stacks.
-  lemonseed.nvidia.enable = lib.mkForce false;
-  hardware.amd-gpu.enable = lib.mkForce false;
+  # No GPU in the smoke VM by default — keep the image small and skip GPU
+  # driver stacks. Priority 60 sits below mkForce (50), so the passthrough
+  # variants (qemu-gpu.nix, wired up as flake appliance-qemu-amd/-nvidia)
+  # override exactly these three without a config read here — reading `config`
+  # in this module's conditions trips lazy-eval recursion elsewhere.
+  lemonseed.nvidia.enable = lib.mkOverride 60 false;
+  hardware.amd-gpu.enable = lib.mkOverride 60 false;
 
   # CPU-only llama-server for QEMU (no CUDA/Vulkan closures in the image).
-  lemonseed.lemond.llamacppBackend = "cpu";
+  lemonseed.lemond.llamacppBackend = lib.mkOverride 60 "cpu";
 
   # Allow serial login for interactive debugging in QEMU.
   services.getty.autologinUser = "root";

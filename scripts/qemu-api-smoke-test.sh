@@ -41,6 +41,15 @@ E2E_CHAT="${QEMU_E2E_CHAT:-0}"
 
 cleanup() {
   cleanup_server
+  if [[ "${KEEP_VM:-0}" == "1" && -f "${PIDFILE}" ]]; then
+    # Keep-VM mode: the guest stays up for browser-based testing; drop only
+    # the pidfile bookkeeping so a later cleanup (or reboot) owns it.
+    rm -f "${PIDFILE}"
+    echo "==> QEMU_KEEP_VM=1 — VM left running:" >&2
+    echo "    OWUI:  http://127.0.0.1:${HOST_PORT}/" >&2
+    echo "    ssh:   ssh -i ${ROOT}/keys/qemu/smoke-ssh-ed25519 -p ${QEMU_SSH_HOST_PORT:-19222} root@127.0.0.1" >&2
+    return 0
+  fi
   if [[ -f "${PIDFILE}" ]]; then
     pid="$(cat "${PIDFILE}")"
     if kill -0 "${pid}" 2>/dev/null; then
@@ -185,6 +194,25 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
 else
   echo "==> /dev/kvm not usable; falling back to TCG (slow)"
 fi
+
+# GPU passthrough variant: vfio-bind.sh validates the functions are bound and
+# prints the -device arguments (same contract run-qemu.sh consumes).
+GPU_ARGS=""
+case "${QEMU_GPU:-cpu}" in
+  cpu) ;;
+  amd|nvidia)
+    GPU_ARGS="$("${ROOT}/scripts/vfio-bind.sh" --qemu-args "${QEMU_GPU}")" || {
+      echo "vfio bind check failed for ${QEMU_GPU}; run: sudo scripts/vfio-bind.sh ${QEMU_GPU}" >&2
+      exit 1
+    }
+    echo "==> GPU passthrough (${QEMU_GPU}): ${GPU_ARGS}"
+    ;;
+  *) echo "Unknown QEMU_GPU '${QEMU_GPU}' (expected cpu|amd|nvidia)" >&2; exit 1 ;;
+esac
+
+# QEMU_KEEP_VM=1: leave the guest running after the suite (browser-based
+# testing); cleanup keeps the qemu process and the cookie jar.
+KEEP_VM="${QEMU_KEEP_VM:-0}"
 fi
 
 # --- M8 P2 signing + sharding smoke: build + serve the release sets the guest
@@ -2860,6 +2888,44 @@ assert str(d.get("model_id")) == "Gemma-4-E4B-it-GGUF", d
 assert d.get("progress") == 100, d
 print("OK: local chat ready model=%s display=%s" % (d.get("model_id"), d.get("display_name")))
 '
+
+  # GPU variant gate: the passthrough device must show up in the hardware
+  # inventory and the chat path must have loaded with the matching backend.
+  # On QEMU_GPU=cpu this is a no-op pass-through of the existing assertions.
+  case "${QEMU_GPU:-cpu}" in
+    amd)    want_vendor="amd";    want_backend="vulkan" ;;
+    nvidia) want_vendor="nvidia"; want_backend="cuda" ;;
+    *)      want_vendor="";       want_backend="" ;;
+  esac
+  if [[ -n "${want_vendor}" ]]; then
+    curl -fsS --max-time 10 -b "${COOKIE_JAR}" \
+      --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+      "http://${AUTH_HOST}:${HOST_PORT}/api/hardware" > /tmp/qemu-hw.json
+    python3 - "${want_vendor}" <<'PY'
+import json, sys
+want = sys.argv[1]
+d = json.load(open("/tmp/qemu-hw.json"))
+gpus = d.get("gpus") or []
+vendors = {str(g.get("vendor", "")).lower() for g in gpus}
+if want not in vendors:
+    print(f"FAIL: no {want} GPU in hardware inventory (got {sorted(vendors)})", file=sys.stderr)
+    sys.exit(1)
+print("OK: %s dGPU visible in the guest hardware inventory (%d gpu(s))" % (want, len(gpus)))
+PY
+    curl -fsS --max-time 10 -b "${COOKIE_JAR}" \
+      --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+      "http://${AUTH_HOST}:${HOST_PORT}/api/plan" > /tmp/qemu-plan.json
+    python3 - "${want_backend}" <<'PY'
+import json, sys
+want = sys.argv[1]
+d = json.load(open("/tmp/qemu-plan.json"))
+backend = str(d.get("backend") or "")
+if backend != want:
+    print(f"FAIL: plan backend {backend!r}, expected {want!r}", file=sys.stderr)
+    sys.exit(1)
+print("OK: chat plan backend=%s (passthrough device drives inference)" % backend)
+PY
+  fi
 
   # The model pull outruns the admin session's idle TTL; re-authenticate or
   # the mcp/call POST is answered with the edge gate's login redirect.

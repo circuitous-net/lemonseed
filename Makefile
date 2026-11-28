@@ -51,6 +51,8 @@ help:
 	@echo "  make test              Unit tests (no root / no hypervisor)"
 	@echo "  make lint              Ruff over control-plane/ scripts/ installer/"
 	@echo "  make test-qemu         QEMU boot + HTTP API smoke (needs build-qemu)"
+	@echo "  make test-qemu-gpu-amd    GPU passthrough E2E: AMD RX 7600 (vfio-bind + backend assert)"
+	@echo "  make test-qemu-gpu-nvidia  GPU passthrough E2E: GTX 1660 SUPER"
 	@echo "  make test-gateway      Live 5xx error contract against a real nginx"
 	@echo "  make test-update-unit  Alias for update unit tests only"
 	@echo "  make refresh-image-pins  Rebase container image pins to current digests"
@@ -164,6 +166,29 @@ lint:
 
 test-qemu:
 	"$(ROOT)/scripts/qemu-api-smoke-test.sh"
+
+# GPU passthrough variants: bind the matching dGPU to vfio-pci, build/use the
+# GPU appliance profile, run the full smoke (incl. backend assertion), then —
+# with QEMU_KEEP_VM=1 — leave the VM up for browser-based testing.
+# Builds the variant image once (out/latest-qemu-amd), then boots with that
+# dGPU passed through and asserts the chat path loaded on its backend.
+test-qemu-gpu-amd:
+	@if [[ ! -f "$(ROOT)/out/latest-qemu-amd/root.squashfs" ]]; then \
+		echo "==> Building appliance-qemu-amd image"; \
+		SIGN="$(SIGN)" PROFILE=appliance-qemu-amd "$(ROOT)/scripts/package.sh"; \
+	fi
+	@sudo "$(ROOT)/scripts/vfio-bind.sh" amd
+	QEMU_GPU=amd QEMU_ARTIFACT_DIR=out/latest-qemu-amd \
+		QEMU_E2E_CHAT=1 $(QEMU_KEEP_VM_FLAG) "$(ROOT)/scripts/qemu-api-smoke-test.sh"
+
+test-qemu-gpu-nvidia:
+	@if [[ ! -f "$(ROOT)/out/latest-qemu-nvidia/root.squashfs" ]]; then \
+		echo "==> Building appliance-qemu-nvidia image (CUDA closure: large, slow first build)"; \
+		SIGN="$(SIGN)" PROFILE=appliance-qemu-nvidia "$(ROOT)/scripts/package.sh"; \
+	fi
+	@sudo "$(ROOT)/scripts/vfio-bind.sh" nvidia
+	QEMU_GPU=nvidia QEMU_ARTIFACT_DIR=out/latest-qemu-nvidia \
+		QEMU_E2E_CHAT=1 $(QEMU_KEEP_VM_FLAG) "$(ROOT)/scripts/qemu-api-smoke-test.sh"
 
 # Live 5xx contract against a real nginx (no root, no hypervisor). Kept out of
 # `make test`, which must stay offline: this needs an nginx from nixpkgs.

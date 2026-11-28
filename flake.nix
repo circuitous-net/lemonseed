@@ -43,9 +43,22 @@
         };
     in
     {
+      # GPU passthrough variants of the qemu profile: exactly one guest GPU
+      # stack (qemu-gpu.nix) so select_backend picks cuda/vulkan from the
+      # passed-through device — exercised by QEMU_GPU=amd|nvidia in the smoke.
       nixosConfigurations = {
         appliance = mkAppliance [ ];
         appliance-qemu = mkAppliance [ ./nixos/modules/qemu-test.nix ];
+        appliance-qemu-amd = mkAppliance [
+          ./nixos/modules/qemu-test.nix
+          { lemonseed.qemuGpu.variant = "amd"; }
+          ./nixos/modules/qemu-gpu.nix
+        ];
+        appliance-qemu-nvidia = mkAppliance [
+          ./nixos/modules/qemu-test.nix
+          { lemonseed.qemuGpu.variant = "nvidia"; }
+          ./nixos/modules/qemu-gpu.nix
+        ];
         installer = nixpkgs.lib.nixosSystem {
           inherit system;
           modules = [ ./nixos/installer/configuration.nix ];
@@ -67,6 +80,10 @@
         artifacts = self.nixosConfigurations.appliance.config.system.build.applianceArtifacts;
         artifacts-qemu =
           self.nixosConfigurations.appliance-qemu.config.system.build.applianceArtifacts;
+        artifacts-qemu-amd =
+          self.nixosConfigurations.appliance-qemu-amd.config.system.build.applianceArtifacts;
+        artifacts-qemu-nvidia =
+          self.nixosConfigurations.appliance-qemu-nvidia.config.system.build.applianceArtifacts;
         root-squashfs =
           self.nixosConfigurations.appliance.config.system.build.applianceRootSquashfs;
         vmlinuz = self.nixosConfigurations.appliance.config.system.build.applianceKernel;
