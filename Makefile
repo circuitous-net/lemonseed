@@ -178,7 +178,7 @@ test-qemu-gpu-amd:
 		SIGN="$(SIGN)" PROFILE=appliance-qemu-amd "$(ROOT)/scripts/package.sh"; \
 	fi
 	@sudo "$(ROOT)/scripts/vfio-bind.sh" amd
-	QEMU_GPU=amd QEMU_ARTIFACT_DIR=out/latest-qemu-amd \
+	QEMU_GPU=amd QEMU_ARTIFACT_DIR="$(ROOT)/out/latest-qemu-amd" \
 		QEMU_E2E_CHAT=1 $(QEMU_KEEP_VM_FLAG) "$(ROOT)/scripts/qemu-api-smoke-test.sh"
 
 test-qemu-gpu-nvidia:
@@ -187,7 +187,7 @@ test-qemu-gpu-nvidia:
 		SIGN="$(SIGN)" PROFILE=appliance-qemu-nvidia "$(ROOT)/scripts/package.sh"; \
 	fi
 	@sudo "$(ROOT)/scripts/vfio-bind.sh" nvidia
-	QEMU_GPU=nvidia QEMU_ARTIFACT_DIR=out/latest-qemu-nvidia \
+	QEMU_GPU=nvidia QEMU_ARTIFACT_DIR="$(ROOT)/out/latest-qemu-nvidia" \
 		QEMU_E2E_CHAT=1 $(QEMU_KEEP_VM_FLAG) "$(ROOT)/scripts/qemu-api-smoke-test.sh"
 
 # Live 5xx contract against a real nginx (no root, no hypervisor). Kept out of
