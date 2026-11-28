@@ -2900,7 +2900,13 @@ else:
 import json, sys
 d = json.load(sys.stdin)
 assert d.get("state") == "ready", d
-assert str(d.get("model_id")) == "Gemma-4-E4B-it-GGUF", d
+# On GPU passthrough variants the planner picks the largest catalog entry
+# that fits the card VRAM (RX 7600: ~8 GB -> E2B), not the CPU-path E4B —
+# assert readiness + a gemma-family selection rather than one hardcoded id.
+plan = d.get("plan") or {}
+sel = plan.get("selection") or {}
+assert str(d.get("model_id")) == str(sel.get("id")), (d, sel)
+assert str(sel.get("family")) == "gemma", sel
 assert d.get("progress") == 100, d
 print("OK: local chat ready model=%s display=%s" % (d.get("model_id"), d.get("display_name")))
 '

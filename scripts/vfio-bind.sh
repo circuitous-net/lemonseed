@@ -51,14 +51,18 @@ if [[ "${variant}" == "--qemu-args" ]]; then
   variant="${2:-}"
   [[ -n "${variant}" ]] || { echo "usage: $(basename "$0") --qemu-args amd|nvidia" >&2; exit 2; }
   devices=($(devices_for "${variant}"))
-  args=""
+  # The GPU must sit behind a pcie-root-port, not the default PCI bus:
+  # amdgpu requires PCIe atomics, which only an emulated root port provides
+  # — on bus 0 it fails SMU init ("hw_init of IP block <smu> failed -5") and
+  # no render node is created (verified on Navi 33).
+  args="-device pcie-root-port,id=gpu_rp,chassis=1 "
   for dev in "${devices[@]}"; do
     drv="$(readlink "/sys/bus/pci/devices/${dev}/driver" 2>/dev/null | xargs -r basename || true)"
     if [[ "${drv:-}" != "vfio-pci" ]]; then
       echo "FAIL: ${dev} is not on vfio-pci — run: sudo scripts/vfio-bind.sh ${variant}" >&2
       exit 1
     fi
-    args="${args}-device vfio-pci,host=${dev} "
+    args="${args}-device vfio-pci,host=${dev},bus=gpu_rp "
   done
   echo "${args%% }"
   exit 0
