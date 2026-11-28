@@ -2937,15 +2937,15 @@ PY
     curl -fsS --max-time 10 -b "${COOKIE_JAR}" \
       --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
       "http://${AUTH_HOST}:${HOST_PORT}/api/plan" > /tmp/qemu-plan.json
-    python3 - "${want_backend}" <<'PY'
+    python3 - <<'PY'
 import json, sys
-want = sys.argv[1]
 d = json.load(open("/tmp/qemu-plan.json"))
-backend = str(d.get("backend") or "")
-if backend != want:
-    print(f"FAIL: plan backend {backend!r}, expected {want!r}", file=sys.stderr)
+# plan_model emits no backend field; a missing/broken GPU backend surfaces
+# as state=not-ready with the reason naming llamacpp:<backend>.
+if d.get("state") != "selected":
+    print(f"FAIL: plan state {d.get('state')!r}: {d.get('reason','')}", file=sys.stderr)
     sys.exit(1)
-print("OK: chat plan backend=%s (passthrough device drives inference)" % backend)
+print("OK: chat plan selected — GPU backend installed and model fits")
 PY
   fi
 
