@@ -3224,9 +3224,18 @@ t = (json.load(sys.stdin).get("telemetry") or {})
 assert isinstance(t.get("load_pct"), (int, float)), t
 for key in ("gpu_pct", "net_pct", "storage_pct"):
     assert key in t, f"telemetry missing {key}: {t}"
-# No GPU in the QEMU profile: the field must be explicitly absent-healthy.
-assert t["gpu_pct"] is None, t.get("gpu_pct")
-print("OK: telemetry carries load/gpu/net/storage; gpu=absent (qemu), net=%s" % t.get("net_pct"))
+# CPU profile: no GPU, the field must be explicitly absent-healthy. On a
+# passthrough variant (QEMU_GPU set) the card reports real utilization —
+# accept any numeric percentage in [0, 100].
+import os
+if os.environ.get("QEMU_GPU", "cpu") == "cpu":
+    assert t["gpu_pct"] is None, t.get("gpu_pct")
+    print("OK: telemetry carries load/gpu/net/storage; gpu=absent (qemu), net=%s" % t.get("net_pct"))
+else:
+    gp = t["gpu_pct"]
+    assert isinstance(gp, (int, float)) and 0 <= gp <= 100, f"bad gpu_pct: {gp!r} in {t}"
+    print("OK: telemetry carries load/gpu/net/storage; gpu=%s%% (%s passthrough), net=%s"
+          % (gp, os.environ["QEMU_GPU"], t.get("net_pct")))
 '
 
   echo "==> M6.5 e2e GC: fill the model volume, pull a second model, expect eviction"
