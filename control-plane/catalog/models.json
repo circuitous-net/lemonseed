@@ -202,7 +202,8 @@
       "min_ram_gb": 4.0,
       "weights_gb": 0.73,
       "rank": 48,
-      "license": "LiquidAI LFM License"
+      "license": "LiquidAI LFM License",
+      "ctx_size": 16384
     }
   ]
 }

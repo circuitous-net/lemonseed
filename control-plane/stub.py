@@ -833,6 +833,7 @@ const MODULE_STATE_LABEL = {
 
 let modulesTimer = null;
 let modulesOp = null;
+let lastModulesOp = null;
 
 function moduleStateLabel(state) {
   return MODULE_STATE_LABEL[state] || state || '—';
@@ -858,6 +859,7 @@ function moduleCard(card) {
   state.className = 'module-card-state ' + (card.state === 'broken' ? 'bad' : 'wait');
   state.textContent = card.installed ? moduleStateLabel(card.state) : 'not installed';
   head.appendChild(state);
+  wrap.dataset.moduleId = card.id;
   wrap.appendChild(head);
   if (card.description) {
     const desc = document.createElement('p');
@@ -880,7 +882,12 @@ function moduleCard(card) {
   }
   const status = document.createElement('p');
   status.className = 'module-card-status';
-  status.textContent = card.docker_status ? 'container ' + card.docker_status : '';
+  // docker_status is docker's own wording ("Up <duration>") — a running
+  // container's phrase starts with Up. Labeled so it reads as a field, not as
+  // prose wedged under the description.
+  if (card.installed && card.docker_status) {
+    status.textContent = 'Container: ' + card.docker_status;
+  }
   wrap.appendChild(status);
 
   if (card.mcp_server) {
@@ -902,12 +909,19 @@ function moduleCard(card) {
     b.addEventListener('click', () => moduleAction(card, action));
     actions.appendChild(b);
   };
-  if (card.installed) {
-    if (card.state === 'enabled') add('Disable', 'disable');
-    else if (card.state === 'installed') add('Enable', 'enable');
-    if (card.state !== 'enabled') add('Remove…', 'remove', true);
-  } else {
-    add('Install', 'install');
+  // A pending row is owned by the running operation: whatever verb it was,
+  // re-rendering mid-op flashed the wrong buttons (a Disable click looked like
+  // it had turned into a Remove). No buttons while the op owns the card.
+  if (!(card.installed && card.state === 'pending')) {
+    if (card.installed) {
+      if (card.state === 'enabled') add('Disable', 'disable');
+      else if (card.state === 'installed') add('Enable', 'enable');
+      // No ellipsis: it reads as an in-progress verb. The dialog it opens
+      // carries the confirmation.
+      if (card.state !== 'enabled') add('Remove', 'remove', true);
+    } else {
+      add('Install', 'install');
+    }
   }
   wrap.appendChild(actions);
 
@@ -1036,8 +1050,20 @@ function moduleRemoveDialog(card) {
   });
 }
 
+const MODULE_DONE_COPY = {
+  install: 'is installed.',
+  enable: 'is now enabled.',
+  disable: 'is now disabled.',
+  remove: 'was removed.',
+};
+
+// One POST in flight per page: the CP serializes operations (409 on a second),
+// but a double-click must not even ask.
+let modulesPostBusy = false;
+
 async function modulePost(id, action, body) {
-  moduleStatus('Working: ' + action + ' ' + id + '…');
+  if (modulesPostBusy) return;
+  modulesPostBusy = true;
   try {
     const res = await portalFetch('/_lemonseed/api/modules/' + id + '/' + action, {
       method: 'POST',
@@ -1055,9 +1081,14 @@ async function modulePost(id, action, body) {
         || ('Request refused (HTTP ' + res.status + ').'), true);
       return;
     }
+    // No local "Working:" line here — the worker owns the window and the box's
+    // op banner (#module-op) reports it; this status says so only once the
+    // operation has actually finished (renderModules' wasWorking transition).
     loadModules();
   } catch (_err) {
     moduleStatus('Could not reach the control plane.', true);
+  } finally {
+    modulesPostBusy = false;
   }
 }
 
@@ -1094,18 +1125,6 @@ async function moduleSaveSettings(card, form) {
 }
 
 function renderModules(data) {
-  const opEl = document.getElementById('module-op');
-  modulesOp = data.op || null;
-  if (modulesOp) {
-    opEl.hidden = false;
-    opEl.className = 'owui-status';
-    opEl.textContent = 'Working: ' + modulesOp.action + ' ' + modulesOp.id + '…';
-    if (!modulesTimer) {
-      modulesTimer = setTimeout(() => { modulesTimer = null; loadModules(); }, 3000);
-    }
-  } else {
-    opEl.hidden = true;
-  }
   const errEl = document.getElementById('module-error');
   if ((data.problems || []).length) {
     errEl.hidden = false;
@@ -1114,6 +1133,42 @@ function renderModules(data) {
       + data.problems.join(' ');
   } else {
     errEl.hidden = true;
+  }
+  const opEl = document.getElementById('module-op');
+  // wasWorking remembers whether the previous view had an operation running:
+  // its transition to "no operation" is where the completion copy goes — a
+  // POST only knows the server *accepted* (202) the work, never that it ended.
+  const wasWorking = !!modulesOp;
+  modulesOp = data.op || null;
+  if (modulesOp) {
+    opEl.hidden = false;
+    opEl.className = 'owui-status';
+    opEl.textContent = 'Working: ' + modulesOp.action + ' ' + modulesOp.id + '…';
+    lastModulesOp = {action: modulesOp.action, id: modulesOp.id};
+    if (!modulesTimer) {
+      modulesTimer = setTimeout(() => { modulesTimer = null; loadModules(); }, 3000);
+    }
+    // No card rebuild mid-op: a worker's own state writes would otherwise
+    // flash wrong buttons under the running operation.
+    return;
+  }
+  opEl.hidden = true;
+  if (wasWorking && lastModulesOp) {
+    const finished = lastModulesOp;
+    lastModulesOp = null;
+    const cards = {};
+    (data.installed || []).forEach((c) => { cards[c.id] = c; });
+    const card = cards[finished.id];
+    // A remove that succeeded has no installed row at all; one that failed
+    // keeps the row INSTALLED with the error recorded. A broken/error state on
+    // any other verb means the operation failed and must not read as success.
+    if (card && (card.state === 'broken' || card.error)) {
+      moduleStatus('Module ' + finished.id + ': '
+        + (card.error || 'the operation failed.'), true);
+    } else {
+      moduleStatus('Module ' + finished.id + ' '
+        + (MODULE_DONE_COPY[finished.action] || 'done.'));
+    }
   }
   const installed = document.getElementById('module-installed');
   installed.innerHTML = '';
@@ -1136,6 +1191,31 @@ async function loadModules() {
     renderModules(await res.json());
   } catch (_err) {}
 }
+
+// The container status line is docker's own phrase at fetch time; a page left
+// open would otherwise show an Up <duration> frozen forever. Refresh only the
+// status lines on a slow cadence — no card rebuild, no flicker, and it skips
+// entirely while an operation owns the view.
+async function refreshModuleStatus() {
+  if (modulesOp) return;
+  let data;
+  try {
+    const res = await portalFetch('/_lemonseed/api/modules');
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (_err) { return; }
+  const byId = {};
+  (data.installed || []).forEach((c) => { byId[c.id] = c; });
+  document.querySelectorAll('[data-module-id]').forEach((el) => {
+    const card = byId[el.dataset.moduleId];
+    if (!card) return;
+    const row = el.querySelector('.module-card-status');
+    if (row && card.installed && card.docker_status) {
+      row.textContent = 'Container: ' + card.docker_status;
+    }
+  });
+}
+setInterval(refreshModuleStatus, 20000);
 
 loadModules();
 """

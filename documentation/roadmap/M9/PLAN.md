@@ -221,6 +221,16 @@ QEMU install/remove green, unit coverage for parsing and lifecycle.
 > enable → settings → both remove paths, the admin-only gating, the audit
 > records, and the image preloaded by the QEMU profile so the install
 > satisfies the data-plane pull's tag fallback and never needs the registry.
+>
+> **As built (M9 P2, UI review pass):** the Available group no longer repeats an
+> installed module (one row per state — §8 of MODULES.md); the destructive button
+> lost its ellipsis; a pending card renders with no action buttons; and the view's
+> cards are not rebuilt while a module operation runs — its completion (or
+> failure) is reported once in the status line when the worker window closes.
+> The chat model catalog carries an optional per-model `ctx_size` that
+> `chat_ready` passes to `lemonade load --ctx-size`, because lemond defaults
+> every llama.cpp load to a 4096-token serving context (LFM2.5-1.2B is sized at
+> 16384; other entries stay on upstream's default until measured).
 
 ---
 

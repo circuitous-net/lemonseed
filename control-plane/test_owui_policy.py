@@ -744,6 +744,57 @@ class TestResolvers(unittest.TestCase):
             {"http://lemond/v1": {"valves": {}}},
         )
 
+    def test_tool_server_connections_shape(self) -> None:
+        # v0.11.0 contract (routers/tools.py get_tools): type mcp, enabled,
+        # bearer key, wildcard read grant; URL = litellm base minus /v1.
+        ctx = owui_policy.ResolverContext(
+            litellm_base="http://lemonseed-litellm:4000/v1",
+            secrets={"LITELLM_MASTER_KEY": "sk-lemon"},
+        )
+        conns = owui_policy.RESOLVERS["tool_server_connections"](ctx)
+        self.assertEqual(len(conns), 1)
+        conn = conns[0]
+        self.assertEqual(conn["url"], "http://lemonseed-litellm:4000/mcp")
+        self.assertEqual(conn["type"], "mcp")
+        self.assertEqual(conn["auth_type"], "bearer")
+        self.assertEqual(conn["key"], "sk-lemon")
+        self.assertTrue(conn["config"]["enable"])
+        self.assertEqual(
+            conn["config"]["access_grants"],
+            [{"principal_type": "user", "principal_id": "*", "permission": "read"}],
+        )
+        self.assertTrue(conn["info"].get("id"))
+
+    def test_tool_server_connections_unresolved_without_litellm(self) -> None:
+        for ctx in (
+            owui_policy.ResolverContext(),
+            owui_policy.ResolverContext(litellm_base="http://l:4000/v1"),
+        ):
+            value, err = owui_policy.resolve_setting_value(
+                owui_policy.SettingEntry(
+                    key="tool_server.connections",
+                    spec=owui_policy.ValueSpec("derived", name="tool_server_connections"),
+                    mode="managed", cadence="at_boot", optional=True, reason="t",
+                ),
+                ctx,
+            )
+            self.assertIsNone(value)
+            self.assertTrue(err)
+
+    def test_tool_server_key_is_masked_for_display(self) -> None:
+        # Upstream stores the credential under "key" — a leaf the name
+        # heuristic deliberately does not match generically — so the setting
+        # key carries its own masking. The URL and enable flag stay readable;
+        # nested non-credential fields pass through unchanged.
+        value = [{
+            "url": "http://lemonseed-litellm:4000/mcp", "type": "mcp",
+            "key": "sk-lemon", "config": {"enable": True, "note": "x"},
+        }]
+        masked = owui_policy.mask_setting("tool_server.connections", value)
+        self.assertEqual(masked[0]["url"], "http://lemonseed-litellm:4000/mcp")
+        self.assertEqual(masked[0]["config"]["enable"], True)
+        self.assertEqual(masked[0]["key"], owui_policy.MASK)
+
     def test_derived_allowed_endpoints_from_real_manifest(self) -> None:
         manifest = load_real_manifest()
         derived = owui_policy.derive_allowed_endpoints(manifest.api)
@@ -892,7 +943,16 @@ class TestPlanner(unittest.TestCase):
             definitions={"lemonseed-ai": want},
         )
         self.assertEqual(result.actions[0].op, "update")
-        self.assertEqual(result.actions[0].payload, {"data": {"x": 2}})
+        # The update body is a full ModelForm (id+name required; omitted
+        # optional fields reset), not the field delta. access_grants rides
+        # along because v0.11.0's route 500s on an omitted key.
+        self.assertEqual(
+            result.actions[0].payload,
+            {"id": "lemonseed-ai", "name": "Lemonseed AI",
+             "data": {"x": 2}, "meta": {}, "params": {},
+             "access_grants": [{"principal_type": "user",
+                                "principal_id": "*", "permission": "read"}]},
+        )
 
     def test_models_owned_id_without_definition_is_silent(self) -> None:
         # Phase-5 armed: our id exists but definitions not shipped — untouched.
@@ -934,6 +994,71 @@ class TestPlanner(unittest.TestCase):
         result = self._models_plan({}, {"uuid-foreign": have})
         self.assertEqual([a.op for a in result.actions], ["sweep"])
         self.assertEqual(result.entries[0].state, "to_fix")
+
+    def test_models_owned_meta_and_param_defaults_self_heal(self) -> None:
+        # toolIds + function_calling are our owned defaults inside the
+        # OWUI-normalized blobs: an existing row (created before the default
+        # existed) gains them on reconcile without a delete/recreate, and
+        # OWUI's own normalized leaves survive untouched.
+        want = {
+            "id": "lemonseed-ai", "name": "Lemonseed AI",
+            "base_model_id": None,
+            "meta": {"toolIds": ["server:mcp:lemonseed-tools"]},
+            "params": {"function_calling": "default"},
+        }
+        have = {
+            **want,
+            "meta": {"profile_image_url": None, "description": None,
+                     "capabilities": None, "knowledge": None},
+            "params": {"temperature": 0.7},
+        }
+        result = self._models_plan(
+            {"lemonseed-ai": want}, {"lemonseed-ai": have},
+            definitions={"lemonseed-ai": want},
+        )
+        updates = [a for a in result.actions if a.op == "update"]
+        self.assertEqual(len(updates), 1)
+        payload = updates[0].payload or {}
+        self.assertEqual(payload["meta"]["toolIds"], ["server:mcp:lemonseed-tools"])
+        # OWUI's null ModelMeta keys are carried through, not dropped:
+        self.assertIn("profile_image_url", payload["meta"])
+        params = payload["params"] or {}
+        self.assertEqual(params["function_calling"], "default")
+        self.assertEqual(params.get("temperature"), 0.7)
+        # The update body must carry access_grants: v0.11.0's route re-validates
+        # ModelForm(**model_dump()) and a null default of list type 500s.
+        self.assertEqual(
+            payload["access_grants"],
+            [{"principal_type": "user", "principal_id": "*", "permission": "read"}],
+        )
+
+    def test_models_meta_and_params_match_is_silent(self) -> None:
+        want = {
+            "id": "lemonseed-ai", "name": "Lemonseed AI",
+            "base_model_id": None,
+            "meta": {"toolIds": ["server:mcp:lemonseed-tools"],
+                     "profile_image_url": None, "description": None},
+            "params": {"function_calling": "default"},
+        }
+        result = self._models_plan(
+            {"lemonseed-ai": want}, {"lemonseed-ai": want},
+            definitions={"lemonseed-ai": want},
+        )
+        self.assertEqual(result.actions, [])
+
+    def test_models_definition_without_a_key_owns_nothing(self) -> None:
+        # An empty definition (the pre-toolIds shape) must not scrub or
+        # rewrite anything: absence means "not ours", never "delete it".
+        want = {"id": "lemonseed-ai", "name": "Lemonseed AI",
+                "base_model_id": None, "meta": {}, "params": {}}
+        have = {**want,
+                "meta": {"toolIds": ["server:mcp:lemonseed-tools"]},
+                "params": {"temperature": 0.7}}
+        result = self._models_plan(
+            {"lemonseed-ai": want}, {"lemonseed-ai": have},
+            definitions={"lemonseed-ai": want},
+        )
+        self.assertEqual(result.actions, [])
 
     def test_models_foreign_reserved_name_reported_on_audit_tick(self) -> None:
         have = {"id": "uuid-foreign", "name": "Lemonseed Robot"}
@@ -1912,11 +2037,15 @@ class TestMasking(unittest.TestCase):
         self.assertEqual(value["0"]["api_key"], "sk-1")
 
     def test_nested_list_items_are_masked(self) -> None:
+        # Upstream v0.11.0 stores a tool-server credential under "key"
+        # (routers/tools.py: token = server.get('key')); bearer_token stays
+        # masked by the generic leaf heuristic.
         masked = owui_policy.mask_setting(
             "tool_server.connections",
-            [{"name": "ok", "bearer_token": "tok"}],
+            [{"name": "ok", "bearer_token": "tok", "key": "sk-1"}],
         )
-        self.assertEqual(masked, [{"name": "ok", "bearer_token": owui_policy.MASK}])
+        self.assertEqual(masked, [{"name": "ok", "bearer_token": owui_policy.MASK,
+                                   "key": owui_policy.MASK}])
 
     def test_report_entry_masks_secret_setting_values(self) -> None:
         manifest = manifest_with({

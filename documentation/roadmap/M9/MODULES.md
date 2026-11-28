@@ -209,6 +209,27 @@ platform:
 - Contributions from a module that is installed but **disabled** are excluded, so
   disabling a module really does remove its endpoint from the chat path.
 
+### How the tools reach chat (as built — revises the "No OWUI change" claim)
+
+LiteLLM serves configured `mcp_servers` only through *its* MCP surface (`/mcp`,
+`/mcp-rest`) and, for OpenAI-style completions, attaches them **only when the
+request carries an explicit MCP tools block** (docs: "Use MCP tools with
+`/chat/completions`"). A plain household chat request has no such block, so a
+config-only path would leave the model answering "I do not have access to
+tools" — the e2e caught exactly that (`prompt_tokens: 32`, no tool schemas).
+
+The OWUI side is therefore policy-managed, as originally intended before M6's
+`direct_tool_servers: false`: the reconcile writes one connection at Config
+`tool_server.connections` (v0.11.0 shape — `type: mcp`, `auth_type: bearer`
+with the LiteLLM master key, `info.id: lemonseed-tools`, wildcard read grant)
+resolving to `http://lemonseed-litellm:4000/mcp`. OWUI then offers the
+gateway's tool schemas on every chat completion, the model decides when to
+call them, and LiteLLM executes server-side — no per-prompt web-search toggle.
+The user-facing permission (`USER_PERMISSIONS_FEATURES_DIRECT_TOOL_SERVERS`)
+stays `false`: members may *use* the managed tools but never add their own
+servers. The connection is `optional` in the manifest, so a box where LiteLLM
+is down reports unresolved drift instead of blocking the reconcile gate.
+
 ## 7. Lifecycle
 
 ### State model
@@ -304,14 +325,25 @@ the portal with the recorded `error` and a retry action.
 - **Modules menu item → one tab, two groups** (as built; the plan's two-tab
   split was superseded because the rail is already five tabs wide). *Installed*:
   one card per installed module — status (docker's own wording, as today), version,
-  error, settings form, enable/disable, remove. *Available*: every catalog entry
-  that passes `compat.min_lemonseed`, with logo, description, owners, license,
-  maturity badge and an Install button (dependencies are auto-installed, so the
-  button rarely disables). The remove confirm dialog carries the **Preserve data**
-  checkbox — **checked by default** (§11 Q1: the safe path needs no reading);
-  unchecking it summons the typed confirmation (`purge`), and the confirm word is
-  issued by the control plane (§8's `confirm_text` shape) so a UI/CP drift cannot
-  soften the destructive path.
+  error, settings form, enable/disable, remove. *Available*: every **not-yet-installed**
+  catalog entry that passes `compat.min_lemonseed`, with logo, description, owners,
+  license, maturity badge and an Install button (dependencies are auto-installed,
+  so the button rarely disables). The same description renders in both groups —
+  a card's identity never changes with install state; only an installed card adds
+  its container status line (`Container: <docker ps wording>`, refreshed every 20 s
+  while the page is open so the uptime counts) and its settings form. The remove
+  confirm dialog carries the **Preserve data** checkbox — **checked by default**
+  (§11 Q1: the safe path needs no reading); unchecking it summons the typed
+  confirmation (`purge`), and the confirm word is issued by the control plane
+  (§8's `confirm_text` shape) so a UI/CP drift cannot soften the destructive path.
+- **One operation, one owner of the card** (as built): while a module operation
+  runs, the view shows its `Working: <verb> <module>…` banner and rebuilds *no*
+  cards; a pending row renders with no action buttons at all. When the worker's
+  window closes, the status line reports the outcome once — *"Module <id> is now
+  enabled."* or, on a failure state, the recorded error — because a POST only
+  knows the server accepted (202) it, never that it ended. The destructive button
+  has no ellipsis (`Remove`, not `Remove…`): an ellipsis reads as an in-progress
+  verb and a Disable click briefly looked like it had turned into one.
 - **Top-bar entries**: an Application module that declares `app: {menu: …}` in a
   later revision gets a shell menu item to an iframe page. In v1 the only
   Application is Hermes (P6), so the field is specified there; P2 ships the

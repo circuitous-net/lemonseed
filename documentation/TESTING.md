@@ -200,6 +200,15 @@ that can be found in D or E should be found there first.
 | Per release | A → B → D → F → G if a GPU path changed |
 | Per hardware milestone | G (BM-1…4) |
 
+## Where the current fixes' tests live
+
+| Defect class | Cheapest level that catches it |
+|--------------|--------------------------------|
+| Module view grouping (an installed module reappearing under Available; card copy like button labels) | **A** — `test_module_manager.CatalogViewTests` asserts one row per state over fakes |
+| A catalog-sized serving context reaching the load command (`ctx_size` → `--ctx-size`) | **A** — `test_control_plane.ChatReadyTests.test_catalog_ctx_size_is_passed_to_the_load` (+ the no-`ctx_size` default test) |
+| Tool calling end to end (gateway registered, chat uses a tool, OWUI carries the answer) | **D** — the `QEMU_E2E_CHAT=1` M9 e2e block: LiteLLM `/v1/chat/completions` with an explicit MCP tools block (the proxy attaches configured `mcp_servers` only on request), then OWUI's own chat API asserting a tool-derived answer. The OWUI connection itself is policy-managed (`tool_server.connections` → LiteLLM `/mcp`, bearer master key, wildcard read grant) — see the policy engine unit tests |
+| Portal JS behavior (banner copy, mid-op re-render freeze, status refresh) | Not unit-tested — it is DOM logic over a real browser; verified in **D** by exercising install/enable/disable/remove through the gateway and reading the served page's assertions |
+
 ## Escalation when a phase finds a defect
 
 Fix at the source, verify at the level that found it, and add a cheaper-level

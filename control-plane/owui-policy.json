@@ -50,6 +50,13 @@
         "optional": true,
         "reason": "Exactly one model connection: the LiteLLM proxy, with no per-connection valves."
       },
+      "tool_server.connections": {
+        "value": { "derived": "tool_server_connections" },
+        "mode": "managed",
+        "cadence": "at_boot",
+        "optional": true,
+        "reason": "One MCP tool server: LiteLLM's /mcp, which fronts the mcp-gateway module's tools (fetch, web search, memory, time). Chat decides when to call them — no per-prompt web-search toggle. Optional like the other litellm wiring so a broken gateway reports unresolved instead of blocking the reconcile gate."
+      },
       "web.search.enable": {
         "value": false,
         "mode": "managed",
@@ -267,18 +274,18 @@
           "id": "Lemonseed AI",
           "name": "Lemonseed AI",
           "base_model_id": null,
-          "meta": {},
-          "params": {}
+          "meta": { "toolIds": ["server:mcp:lemonseed-tools"] },
+          "params": { "function_calling": "default" }
         },
         "Lemonseed AI with Content Filters": {
           "id": "Lemonseed AI with Content Filters",
           "name": "Lemonseed AI with Content Filters",
           "base_model_id": null,
-          "meta": {},
-          "params": {}
+          "meta": { "toolIds": ["server:mcp:lemonseed-tools"] },
+          "params": { "function_calling": "default" }
         }
       },
-      "reason": "Lemonseed owns the two LiteLLM entity names and the Lemonseed name space; other models are never touched except for one thing: every model entry on the box is public (one wildcard read grant), because model choice is a global, admin-managed setting and the OWUI model editor defaults new entries to owner-only access. The two definitions are override-style rows: base_model_id is null and the id IS the LiteLLM entity name, so OWUI's backend merges the row into the connection model in place and the picker carries one entry per entity instead of a duplicate look-alike pair. meta/params are sent empty (models/create requires them) and are deliberately excluded from drift comparison, because their exported shape is OWUI-normalized. Legacy wrapper rows (lemonseed-ai*) leave own_ids and are swept by the reserved-name rule on the first post-upgrade reconcile."
+      "reason": "Lemonseed owns the two LiteLLM entity names and the Lemonseed name space; other models are never touched except for one thing: every model entry on the box is public (one wildcard read grant), because model choice is a global, admin-managed setting and the OWUI model editor defaults new entries to owner-only access. The two definitions are override-style rows: base_model_id is null and the id IS the LiteLLM entity name, so OWUI's backend merges the row into the connection model in place and the picker carries one entry per entity instead of a duplicate look-alike pair. meta and params carry exactly our owned defaults (toolIds: chat offers the gateway's tools with no per-chat toggle; function_calling default keeps external tools as native OpenAI tool calls instead of legacy prompt-template routing) and are drift-compared on those sub-keys only, because their exported shape is OWUI-normalized. Legacy wrapper rows (lemonseed-ai*) leave own_ids and are swept by the reserved-name rule on the first post-upgrade reconcile."
     },
     "users": {
       "mode": "full_management",

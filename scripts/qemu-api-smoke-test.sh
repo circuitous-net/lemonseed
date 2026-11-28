@@ -613,6 +613,7 @@ except Exception:
   cat > "${SRP_STATE:-/tmp/qemu-srp-state}" <<EOF
 CID=${CID-}
 CH_SALT=${CH_SALT-}
+CH_B=${CH_B-}
 CLI_A=${CLI_A-}
 CLI_M1=${CLI_M1-}
 CLI_EXPECT_M2=${CLI_EXPECT_M2-}
@@ -2926,6 +2927,125 @@ skew = abs(dt.timestamp() - (before_s + after_s) / 2)
 assert skew < 300, f"tool clock {dt} is {skew:.0f}s off the appliance wall clock"
 print("OK: MCP tool used through LiteLLM; gateway clock %ds from ours" % round(skew))
 '
+
+  echo "==> M9 e2e tools: the model calls a gateway tool during chat"
+  # The layer the /mcp-rest probe above cannot see: LiteLLM must expose the
+  # gateway's MCP tools as completion tools and execute the model's choice
+  # server-side, so the household chat path needs no per-prompt web-search
+  # toggle — OWUI only ever sees the final answer. Two layers:
+  #   A) LiteLLM's /v1/chat/completions directly (inside the guest over the
+  #      test image's SSH; litellm binds 127.0.0.1 with the master key).
+  #   B) Through OWUI's own chat API on the edge host — the exact path a
+  #      household member's browser takes.
+  smoke_ssh() {
+    ssh -i "${ROOT}/keys/qemu/smoke-ssh-ed25519" \
+      -p "${QEMU_SSH_HOST_PORT:-19222}" \
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+      -o ConnectTimeout=5 -o LogLevel=ERROR root@127.0.0.1 "$@"
+  }
+
+  # A) The LiteLLM contract, pinned: /v1/chat/completions attaches MCP tools
+  # ONLY when the request carries an explicit MCP tool block (docs/mcp,
+  # "Use MCP tools with /chat/completions"). require_approval:"never" makes
+  # the proxy execute the call and loop the result back server-side.
+  LITELLM_MASTER_KEY="$(smoke_ssh "sed -n 's/^[[:space:]]*master_key:[[:space:]]*//p' /var/lib/lemonseed/litellm/config.yaml" | tr -d '\r\n')"
+  [[ -n "${LITELLM_MASTER_KEY}" ]] || { echo "could not read the LiteLLM master key over smoke SSH" >&2; exit 1; }
+  cat > /tmp/qemu-toolchat-body.json <<'JSON'
+{"model":"Lemonseed AI","messages":[{"role":"user","content":"What is the current UTC date and time? Answer by using your available tools."}],"max_tokens":400,"tools":[{"type":"mcp","server_label":"mcp_gateway","server_url":"litellm_proxy/mcp/mcp_gateway","require_approval":"never"}]}
+JSON
+  tools_deadline=$(( SECONDS + 420 ))
+  tool_evidence=""
+  while (( SECONDS < tools_deadline )); do
+    if smoke_ssh "curl -fsS --max-time 240 http://127.0.0.1:4000/v1/chat/completions -H 'Authorization: Bearer ${LITELLM_MASTER_KEY}' -H 'Content-Type: application/json' -d @-" \
+      < /tmp/qemu-toolchat-body.json > /tmp/qemu-litellm-chat.json 2>/tmp/qemu-litellm-chat.err; then
+      if python3 -c '
+import json, re, sys
+d = json.load(open("/tmp/qemu-litellm-chat.json"))
+msg = (d.get("choices") or [{}])[0].get("message") or {}
+psf = msg.get("provider_specific_fields") or {}
+# With require_approval:"never" LiteLLM executes the tool call
+# server-side and returns only the final message: the evidence lives in
+# provider_specific_fields (mcp_tool_calls + mcp_call_results), not in
+# top-level tool_calls.
+executed = bool(psf.get("mcp_call_results"))
+calls = msg.get("tool_calls") or []
+gateway_call = any(
+    any(t in str(c) for t in ("get_current_time", "ddg_search", "fetch"))
+    for c in calls)
+content = str(msg.get("content") or "")
+time_like = bool(re.search(r"20[2-9]\d-\d\d-\d\d|\d\d:\d\d", content))
+sys.exit(0 if (gateway_call or executed or time_like) else 3)
+' 2>/dev/null; then
+        tool_evidence=1
+        break
+      fi
+    fi
+    sleep 10
+  done
+  if [[ -z "${tool_evidence}" ]]; then
+    echo "the model never used a gateway tool in chat (see /tmp/qemu-litellm-chat.json)" >&2
+    cat /tmp/qemu-litellm-chat.err >&2 || true
+    head -c 2000 /tmp/qemu-litellm-chat.json >&2 || true; echo "" >&2
+    exit 1
+  fi
+  echo "OK: chat completion used a gateway tool on LiteLLM /v1/chat/completions"
+
+  # B) The household path: OWUI's chat API must return the same behaviour —
+  # a final answer whose content carries the tool-derived time. This is the
+  # layer where a regression (function_calling mode, model metadata caps)
+  # would leave members with "I can't search the web".
+  # Layer A's completion may outrun the admin session's idle TTL (it did in
+  # CI), so re-authenticate first; without this the models GET 401s and,
+  # under set -e, ends the run before the assertion speaks.
+  # The gateway SSO cookie covers read-only /api/v1 calls, but chat
+  # completions answered 401 through it after a long layer A. Sign into
+  # OWUI directly for a first-class JWT instead.
+  # Trusted-header sign-in (same pattern as the configs/export block above):
+  # body creds are ignored, the CP session cookie in the jar is what counts,
+  # and both the response token and the refreshed cookies authenticate.
+  owui_token="$(curl -sS --max-time 60 -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" \
+    --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+    -X POST "http://${AUTH_HOST}:${HOST_PORT}/api/v1/auths/signin" \
+    -H 'Content-Type: application/json' \
+    -d '{"email":"smoke@trusted-header.ignored","password":"trusted-header-signin-ignores-body"}' \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token") or "")')"
+  [[ -n "${owui_token}" ]] || { echo "OWUI trusted-header sign-in failed before the chat check" >&2; exit 1; }
+  # The picker id for the LiteLLM entity is the override row's CP-authored
+  # id itself ("Lemonseed AI") — no discovery request needed.
+  python3 - <<'PY'
+import json
+body = json.load(open("/tmp/qemu-toolchat-body.json"))
+body["model"] = "Lemonseed AI"
+json.dump(body, open("/tmp/qemu-owui-chat-body.json", "w"))
+PY
+  owui_deadline=$(( SECONDS + 420 ))
+  owui_evidence=""
+  while (( SECONDS < owui_deadline )); do
+    code="$(curl -sS --max-time 240 -b "${COOKIE_JAR}" \
+      --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+      -H "Authorization: Bearer ${owui_token}" \
+      -o /tmp/qemu-owui-chat.json -w '%{http_code}' \
+      -X POST "http://${AUTH_HOST}:${HOST_PORT}/api/v1/chat/completions" \
+      -H 'Content-Type: application/json' \
+      -d @/tmp/qemu-owui-chat-body.json)" || code="curl-error"
+    if [[ "${code}" == "200" ]] && python3 -c '
+import json, re, sys
+d = json.load(open("/tmp/qemu-owui-chat.json"))
+msg = (d.get("choices") or [{}])[0].get("message") or {}
+content = str(msg.get("content") or "")
+sys.exit(0 if re.search(r"20[2-9]\d-\d\d-\d\d|\d\d:\d\d", content) else 3)
+' 2>/dev/null; then
+      owui_evidence=1
+      break
+    fi
+    sleep 10
+  done
+  if [[ -z "${owui_evidence}" ]]; then
+    echo "OWUI chat did not carry the tool answer (code=${code})" >&2
+    head -c 2000 /tmp/qemu-owui-chat.json >&2 || true; echo "" >&2
+    exit 1
+  fi
+  echo "OK: OWUI chat answered with a tool-derived timestamp"
 
   echo "==> M9 P4 health: a wedged daemon is detected, reported and healed by the supervisor"
   # The P4 gate, end to end on the appliance. The injection is `docker pause`

@@ -904,12 +904,19 @@ class OpLockTests(ModuleCase):
 
 class CatalogViewTests(ModuleCase):
     def test_view_groups_catalog_and_installed(self) -> None:
+        """One row per state (§8): an uninstalled module is Available only, and
+        an installed one appears under Installed — never in both groups."""
         self.add_module("demo")
-        self.db.rows["demo"] = {"state": ENABLED, "version": "", "settings": {}, "error": None, "run_hash": ""}
         view = mm.catalog_view()
         self.assertEqual([c["id"] for c in view["catalog"]], ["demo"])
+        self.assertEqual(view["installed"], [])
+        self.assertFalse(view["catalog"][0]["installed"])
+
+        self.db.rows["demo"] = {"state": ENABLED, "version": "", "settings": {}, "error": None, "run_hash": ""}
+        view = mm.catalog_view()
+        self.assertEqual([c["id"] for c in view["catalog"]], [])
         self.assertEqual([c["id"] for c in view["installed"]], ["demo"])
-        self.assertEqual(view["catalog"][0]["state"], ENABLED)
+        self.assertEqual(view["installed"][0]["state"], ENABLED)
         self.assertEqual(view["catalog_version"], 1)
 
     def test_incompatible_entries_are_filtered_with_a_reason(self) -> None:

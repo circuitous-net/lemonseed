@@ -520,6 +520,107 @@ class ChatReadyTests(unittest.TestCase):
         self.assertEqual(chat_ready._prepare_phase, "")
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
+    @mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
+    @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
+    @mock.patch.object(chat_ready, "_model_is_loaded", return_value=False)
+    @mock.patch.object(chat_ready, "_run_lemonade_pull")
+    @mock.patch.object(chat_ready, "_run_lemonade")
+    @mock.patch.object(chat_ready, "plan_model")
+    @mock.patch.object(chat_ready, "collect_hardware")
+    @mock.patch.object(chat_ready, "persist_hardware")
+    def test_catalog_ctx_size_is_passed_to_the_load(
+        self,
+        _persist: mock.Mock,
+        collect: mock.Mock,
+        plan: mock.Mock,
+        run: mock.Mock,
+        pull: mock.Mock,
+        loaded: mock.Mock,
+        _verify: mock.Mock,
+        on_disk: mock.Mock,
+        _choice: mock.Mock,
+    ) -> None:
+        """A catalog entry that sizes the serving context gets it verbatim.
+
+        lemond defaults a llama.cpp load to its own 4096-token window, which
+        clips even a small model's first long chat message; LFM2.5-1.2B is
+        sized deliberately in models.json and must not need a second long
+        question to prove the point.
+        """
+        collect.return_value = _cuda_hw()
+        model_id = "LFM2.5-1.2B-Instruct-GGUF"
+        plan.return_value = {
+            "state": "selected",
+            "reason": "ok",
+            "selection": {"id": model_id, "display_name": "LFM2.5 1.2B",
+                          "ctx_size": 16384},
+        }
+        run_calls: list[list[str]] = []
+
+        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
+            run_calls.append(list(args))
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        def _loaded(name: str) -> bool:
+            return any(c[:2] == ["load", name] for c in run_calls)
+
+        loaded.side_effect = _loaded
+        run.side_effect = _run
+        result = chat_ready.prepare_local_chat()
+        self.assertEqual(result["state"], "ready", result.get("error"))
+        loads = [c for c in run_calls if c[:2] == ["load", model_id]]
+        self.assertTrue(loads)
+        self.assertIn("--ctx-size", loads[-1])
+        self.assertEqual(str(int(16384)), loads[-1][loads[-1].index("--ctx-size") + 1])
+
+    @mock.patch.object(catalog, "choice_exists", return_value=True)
+    @mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
+    @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
+    @mock.patch.object(chat_ready, "_model_is_loaded", return_value=False)
+    @mock.patch.object(chat_ready, "_run_lemonade_pull")
+    @mock.patch.object(chat_ready, "_run_lemonade")
+    @mock.patch.object(chat_ready, "plan_model")
+    @mock.patch.object(chat_ready, "collect_hardware")
+    @mock.patch.object(chat_ready, "persist_hardware")
+    def test_a_model_without_ctx_size_keeps_lemonds_default(
+        self,
+        _persist: mock.Mock,
+        collect: mock.Mock,
+        plan: mock.Mock,
+        run: mock.Mock,
+        pull: mock.Mock,
+        loaded: mock.Mock,
+        _verify: mock.Mock,
+        on_disk: mock.Mock,
+        _choice: mock.Mock,
+    ) -> None:
+        """Entries that do not size a context keep upstream's default load —
+        sizing every model is a measured, per-model decision, not a blanket."""
+        collect.return_value = _cuda_hw()
+        model_id = "Gemma-4-E2B-it-GGUF"
+        plan.return_value = {
+            "state": "selected",
+            "reason": "ok",
+            "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
+        }
+        run_calls: list[list[str]] = []
+
+        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
+            run_calls.append(list(args))
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        def _loaded(name: str) -> bool:
+            return any(c[:2] == ["load", name] for c in run_calls)
+
+        loaded.side_effect = _loaded
+        run.side_effect = _run
+        result = chat_ready.prepare_local_chat()
+        self.assertEqual(result["state"], "ready", result.get("error"))
+        loads = [c for c in run_calls if c[:2] == ["load", model_id]]
+        self.assertTrue(loads)
+        self.assertNotIn("--ctx-size", loads[-1])
+
+    @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")

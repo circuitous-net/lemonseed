@@ -667,11 +667,57 @@ def _resolve_litellm_api_configs(ctx: ResolverContext) -> dict[str, Any]:
     return {ctx.litellm_base: {"valves": {}}}
 
 
+def _resolve_tool_server_connections(ctx: ResolverContext) -> list[dict[str, Any]]:
+    """The single MCP tool server OWUI offers in chat: LiteLLM's /mcp.
+
+    v0.11.0 stores connections at Config ``tool_server.connections`` and
+    lists every entry with ``type == 'mcp'`` and ``config.enable`` to all
+    verified users, gated per user by ``config.access_grants`` (routers/
+    tools.py get_tools). The URL reuses the OpenAI base — OWUI already
+    reaches the proxy over the lemon network by container DNS — with /v1
+    stripped, because LiteLLM serves MCP at the root. Bearer auth is the
+    master key; tool calls ride the same credential the chat path uses.
+    """
+    if not ctx.litellm_base:
+        raise PolicyError("litellm proxy is not ready yet")
+    key = ctx.secrets.get("LITELLM_MASTER_KEY")
+    if not key:
+        raise PolicyError("secret LITELLM_MASTER_KEY is not available yet")
+    base = ctx.litellm_base.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[: -len("/v1")]
+    return [
+        {
+            "url": f"{base}/mcp",
+            "type": "mcp",
+            "auth_type": "bearer",
+            "key": key,
+            "info": {
+                "id": "lemonseed-tools",
+                "name": "Lemonseed Tools",
+                "description": (
+                    "The appliance's bundled MCP tools (fetch, web search, "
+                    "memory, time) via the LiteLLM gateway."
+                ),
+            },
+            # Same wildcard read grant the models entity writes (§model
+            # visibility): every household member may use the tools.
+            "config": {
+                "enable": True,
+                "access_grants": [
+                    {"principal_type": "user", "principal_id": "*", "permission": "read"}
+                ],
+            },
+        }
+    ]
+
+
 RESOLVERS: dict[str, Callable[[ResolverContext], Any]] = {
     "lemond_base": _resolve_lemond_base,
     "lemond_api_configs": _resolve_lemond_api_configs,
     "litellm_base": _resolve_litellm_base,
     "litellm_api_configs": _resolve_litellm_api_configs,
+    "tool_server_connections": _resolve_tool_server_connections,
     "api_paths_allow": lambda ctx: derive_allowed_endpoints(ctx.api_map),
 }
 
@@ -819,6 +865,16 @@ class ModelsHandler:
         "principal_type": "user", "principal_id": "*", "permission": "read"
     }
 
+    # meta/params keys we own inside the OWUI-normalized blobs. The exported
+    # shapes drift forever (OWUI null-fills ModelMeta, grows params), so the
+    # blob is never compared whole — but our defaults must still self-heal:
+    # toolIds is what makes chat offer the gateway's tools without a per-chat
+    # user toggle (Chat.svelte setDefaults reads model.info.meta.toolIds),
+    # and function_calling "default" keeps resolved external tools in
+    # form_data['tools'] instead of legacy prompt-template routing.
+    _OWNED_META_KEYS = {"toolIds"}
+    _OWNED_PARAM_KEYS = {"function_calling"}
+
     def validate(self, mode: str, config: dict[str, Any]) -> dict[str, Any]:
         _require_keys(
             "models",
@@ -887,12 +943,81 @@ class ModelsHandler:
 
     def changes(self, spec: EntitySpec, desired: dict, observed: dict) -> Optional[dict]:
         payload: dict[str, Any] = {}
+        merged_blobs: dict[str, dict[str, Any]] = {}
         for key, want in desired.items():
-            if key in {"id", *self._OWUI_NORMALIZED_MODEL_KEYS}:
+            if key == "meta":
+                # Only our owned sub-keys participate; OWUI-normalized nulls
+                # and user-edited leaves are preserved, not rewritten.
+                merged, drifted = self._merge_owned_blob(
+                    observed.get("meta"), want, self._OWNED_META_KEYS)
+                merged_blobs["meta"] = merged
+                if drifted:
+                    payload["meta"] = merged
+            elif key == "params":
+                merged, drifted = self._merge_owned_blob(
+                    observed.get("params"), want, self._OWNED_PARAM_KEYS)
+                merged_blobs["params"] = merged
+                if drifted:
+                    payload["params"] = merged
+            elif key in {"id", *self._OWUI_NORMALIZED_MODEL_KEYS}:
                 continue
-            if observed.get(key) != want:
+            elif observed.get(key) != want:
                 payload[key] = copy.deepcopy(want)
-        return payload or None
+        if not payload:
+            return None
+        # models/model/update takes a full ModelForm: id and name are
+        # required, and every optional field omitted from the body resets to
+        # its default (the reconcile gate caught this as "Field required"
+        # for name). The body is therefore the complete desired row, with
+        # meta/params taken from the merged blobs — falling back to what
+        # OWUI exports today when this drift didn't touch them, so
+        # normalized nulls and user-set leaves (temperature) survive.
+        body = {
+            key: copy.deepcopy(value)
+            for key, value in desired.items()
+            if key not in self._OWUI_NORMALIZED_MODEL_KEYS
+        }
+        for blob_key in ("meta", "params"):
+            if blob_key in payload:
+                body[blob_key] = payload[blob_key]
+            elif isinstance(observed.get(blob_key), dict):
+                body[blob_key] = copy.deepcopy(observed[blob_key])
+            else:
+                body[blob_key] = merged_blobs.get(blob_key) or {}
+        # A deactivated row stays deactivated; reactivation is a human
+        # decision, not a reconcile side effect.
+        if "is_active" in observed:
+            body["is_active"] = copy.deepcopy(observed["is_active"])
+        # v0.11.0's update route re-validates ModelForm(**form_data.model_dump())
+        # after filter_allowed_access_grants passes the caller's grants through,
+        # and pydantic rejects an explicit access_grants=None against
+        # `list[dict | None] = None` (a null default of list type) — any body
+        # that omits the key 500s. Carry our public read grant explicitly: it
+        # is what ensure_public asserts anyway, and the admin service identity
+        # passes filter_allowed_access_grants untouched.
+        if "access_grants" not in body:
+            body["access_grants"] = [dict(self.PUBLIC_READ_GRANT)]
+        return body
+
+    @staticmethod
+    def _merge_owned_blob(observed: Any, want: Any, owned: frozenset | set):
+        """(merged blob, drifted). Preserves every non-owned leaf verbatim.
+
+        Only sub-keys the definition actually carries are owned; an absent
+        key means "not ours", never "delete it" (definitions that opt out of
+        a default must not scrub user-visible state).
+        """
+        observed_blob = dict(observed) if isinstance(observed, dict) else {}
+        merged = copy.deepcopy(observed_blob)
+        drifted = False
+        for sub_key in sorted((set(want or {}) & set(owned))):
+            wanted_value = want[sub_key]
+            current = observed_blob.get(sub_key, _MISSING)
+            if current is not _MISSING and current == wanted_value:
+                continue
+            merged[sub_key] = copy.deepcopy(wanted_value)
+            drifted = True
+        return merged, drifted
 
     def reserved(self, spec: EntitySpec, observed: dict) -> bool:
         # Own ids are never "reserved-name collisions": an owned id carrying a
@@ -1170,7 +1295,17 @@ def mask_setting(key: str, value: Any, spec: Any = None) -> Any:
         return value
     if is_secret_key(key, spec):
         return MASK
-    return _mask_nested(value)
+    masked = _mask_nested(value)
+    # The tool-server connection stores its credential under ``key``
+    # (upstream field name, routers/tools.py: token = server.get('key')) —
+    # a leaf the name heuristic deliberately does not match. Mask it here
+    # so the drift report shows the endpoint without the master key.
+    if key == "tool_server.connections" and isinstance(masked, list):
+        masked = [
+            {**item, "key": MASK}
+            for item in masked if isinstance(item, dict)
+        ] or masked
+    return masked
 
 
 def masked_report_entry(entry: "ReportEntry", manifest: Any = None) -> dict[str, Any]:

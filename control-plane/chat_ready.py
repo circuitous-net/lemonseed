@@ -820,6 +820,15 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
 
             load_backend = select_backend(hardware)
             load_cmd = ["load", model_id, "--llamacpp", load_backend, "--pinned"]
+            # lemond defaults every llama.cpp load to its own 4096-token
+            # serving context, which makes even a small model's chat clip on
+            # the first long message. A catalog entry may size the context
+            # deliberately (LFM2.5-1.2B: a native 32k window with tiny KV cost
+            # from its hybrid attention) — pass it through so what we chose to
+            # ship is what actually serves.
+            ctx_size = selection.get("ctx_size")
+            if isinstance(ctx_size, int) and ctx_size > 0:
+                load_cmd += ["--ctx-size", str(ctx_size)]
             load = _run_lemonade(load_cmd, timeout=600)
             if load.returncode != 0 and on_disk:
                 # The catalog says the weights are on disk but lemond refused to

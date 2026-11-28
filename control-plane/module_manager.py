@@ -1288,7 +1288,12 @@ def catalog_view() -> dict[str, Any]:
         if reason:
             incompatible.append({"id": module_id, "reason": reason})
             continue
-        catalog_cards.append(_module_card(module_id, spec, rows.get(module_id)))
+        # One row per state (§8): an installed module appears only under
+        # Installed. Offering it again under Available duplicated the card —
+        # two Enable buttons for one module read as two modules.
+        if module_id in rows:
+            continue
+        catalog_cards.append(_module_card(module_id, spec, None))
     installed_cards = [
         _module_card(module_id, loaded["modules"].get(module_id), row)
         for module_id, row in sorted(rows.items())
