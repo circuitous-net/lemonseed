@@ -322,6 +322,11 @@ in
         Type = "simple";
         User = "lemonseed-lemond";
         Group = "lemonseed-lemond";
+        # CUDA context creation pins host memory; the distro-default 8 MiB
+        # LimitMEMLOCK makes ggml_cuda_init fail with a bare "unknown error"
+        # and llama.cpp silently falls back to CPU inference (observed on the
+        # NVIDIA passthrough test VM). Inference servers pin legitimately.
+        LimitMEMLOCK = "infinity";
         SupplementaryGroups = [
           "video"
           "render"
