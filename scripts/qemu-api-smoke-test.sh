@@ -388,6 +388,7 @@ for arg in \
   -serial "${SERIAL}" \
   -no-reboot \
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${HOST_PORT}-:80,hostfwd=tcp:127.0.0.1:${QEMU_SSH_HOST_PORT:-19222}-:22" \
+  ${GPU_ARGS} \
   -device virtio-net-pci,netdev=net0 \
   -kernel "${VMLINUZ}" \
   -initrd "${INITRD}" \

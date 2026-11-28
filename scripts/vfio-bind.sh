@@ -124,7 +124,18 @@ for dev in "${devices[@]}"; do
   echo "${dev}" > "/sys/bus/pci/drivers/vfio-pci/bind" 2>/dev/null || true
 done
 
+# The smoke (and any QEMU not running as root) must open the group's char
+# device /dev/vfio/<N>. It is root:root 0600 by default; a test host opens it
+# to the admin user. Done at bind time because the nodes are created when the
+# first function binds.
 fail=0
+for dev in "${devices[@]}"; do
+  group="$(basename "$(readlink -f "/sys/bus/pci/devices/${dev}/iommu_group")")"
+  node="/dev/vfio/${group}"
+  [[ -e "${node}" ]] || { echo "FAIL: ${node} missing after bind" >&2; fail=1; continue; }
+  chmod 0666 "${node}"
+done
+
 for dev in "${devices[@]}"; do
   drv="$(readlink "/sys/bus/pci/devices/${dev}/driver" 2>/dev/null | xargs -r basename || true)"
   if [[ "${drv:-}" == "vfio-pci" ]]; then
