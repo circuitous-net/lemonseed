@@ -2972,6 +2972,14 @@ PY
     fi
     echo "OK: model weights resident in GPU VRAM (${vram_used_mib} MiB, ${QEMU_GPU})"
 
+    # The model pull/load outruns the admin session's idle TTL (the exact
+    # trap that cost a full AMD cycle once): re-authenticate before any late
+    # household-path call instead of letting an unguarded 401 kill the run.
+    if [[ "$(smoke_srp_signin "${COOKIE_JAR}")" != "200" ]]; then
+      echo "FAIL: could not re-authenticate after the model load" >&2
+      exit 1
+    fi
+
     # Short chat end-to-end through the household path; then tie it to
     # llama-server by counting lemond's journal inference entries.
     inf_pre="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
