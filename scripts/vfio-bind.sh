@@ -1,35 +1,53 @@
 #!/usr/bin/env bash
 # Runtime VFIO binding for GPU passthrough test VMs (QEMU_GPU=amd|nvidia).
 #
-# Binds the two test dGPUs' PCI functions to vfio-pci without a host reboot:
-#   amd    0000:03:00.0 (.1 audio)   group 21/22 — Navi 33 RX 7600
-#         nvidia 0000:04:00.0-.3      group 23    — TU116 GTX 1660 SUPER
+# Binds the test dGPUs' PCI functions to vfio-pci without a host reboot.
+#
+# Per-host device lists, in precedence order (first hit wins):
+#   1. exported variables:
+#        LEMONSEED_VFIO_AMD_DEVS="0000:03:00.0 0000:03:00.1"
+#        LEMONSEED_VFIO_NVIDIA_DEVS="0000:04:00.0 ... every function in the group"
+#   2. scripts/vfio-devices.env (gitignored; copy vfio-devices.env.example)
+#   3. the built-in defaults below (this dev box: amd Navi 33 RX 7600,
+#      nvidia TU116 GTX 1660 SUPER)
+#
+# vendor:device IDs are NOT configured — they are read from sysfs at bind
+# time, so a new card needs no script change.
 #
 # The appliance's GPU stacks (nixos amd-gpu/nvidia modules + lemond's
 # select_backend) do the rest once the device appears in the guest.
 #
 # Usage:
-#   scripts/vfio-bind.sh amd|nvidia       bind to vfio-pci (idempotent)
+#   scripts/vfio-bind.sh amd|nvidia            bind to vfio-pci (idempotent)
 #   scripts/vfio-bind.sh --unbind amd|nvidia   release back to host drivers
+#   scripts/vfio-bind.sh --qemu-args amd|nvidia  print QEMU -device arguments
 #
 # Runtime binding is deliberate over early binding via vfio-pci.ids= on the
 # kernel cmdline: no host reboot, and the host never claims these cards for
 # display (nothing else uses them).
 set -euo pipefail
 
-AMD_DEVS=(0000:03:00.0 0000:03:00.1)
-NVIDIA_DEVS=(0000:04:00.0 0000:04:00.1 0000:04:00.2 0000:04:00.3)
+# Per-host device lists (see precedence note above). Exported variables win;
+# the file only fills what is unset.
+VFIO_ENV="${LEMONSEED_VFIO_ENV:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/vfio-devices.env}"
+if [[ -f "${VFIO_ENV}" ]]; then
+  # shellcheck disable=SC1090
+  source "${VFIO_ENV}"
+fi
 
-# vendor:device per function — vfio-pci new_id needs them explicitly because
-# the NVIDIA group's four functions have four different device IDs.
-declare -A DEV_ID=(
-  [0000:03:00.0]="1002 7480"
-  [0000:03:00.1]="1002 ab30"
-  [0000:04:00.0]="10de 21c4"
-  [0000:04:00.1]="10de 1aeb"
-  [0000:04:00.2]="10de 1aec"
-  [0000:04:00.3]="10de 1aed"
-)
+AMD_DEVS=(${LEMONSEED_VFIO_AMD_DEVS:-0000:03:00.0 0000:03:00.1})
+NVIDIA_DEVS=(${LEMONSEED_VFIO_NVIDIA_DEVS:-0000:04:00.0 0000:04:00.1 0000:04:00.2 0000:04:00.3})
+
+# vendor:device per function, read from sysfs at bind time (vfio-pci new_id
+# needs them explicitly because a GPU group's functions have different device
+# IDs; strip the 0x prefix new_id does not accept).
+dev_ids() {
+  for d in "$@"; do
+    v="$(cat "/sys/bus/pci/devices/$d/vendor")"
+    p="$(cat "/sys/bus/pci/devices/$d/device")"
+    echo "${v#0x} ${p#0x}"
+  done
+}
 
 devices_for() {
   case "$1" in
@@ -118,7 +136,7 @@ for dev in "${devices[@]}"; do
   if [[ -n "${drv:-}" ]]; then
     echo "${dev}" > "/sys/bus/pci/drivers/${drv}/unbind"
   fi
-  read -r vendor device <<< "${DEV_ID[${dev}]}"
+  read -r vendor device <<< "$(dev_ids "$dev")"
   if ! grep -q "^${vendor} ${device}$" /sys/bus/pci/drivers/vfio-pci/new_id 2>/dev/null; then
     echo "${vendor} ${device}" > /sys/bus/pci/drivers/vfio-pci/new_id 2>/dev/null || true
   fi

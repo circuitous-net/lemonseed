@@ -35,7 +35,8 @@ applies it.
 | A | Unit tests | `make test` | ✅ | ~25 s | Logic, state machines, config render, migrations | Anything needing real I/O — the fakes are the contract |
 | B | Block-device loopback smokes | `make update-test` · `sudo make repart-test` (both need passwordless sudo; block-device ops only) | ✅ | minutes | GPT/repart logic and the A/B layout against a real kernel view of a real (loop) disk | Real NVMe, real UEFI, real ESP refresh |
 | C | Gateway error contract | `make test-gateway` | ✅ | seconds | The 5xx/error_page/nginx contract against a real nginx | Anything behind the gateway |
-| D | Appliance VM smoke (libvirt) | `make build-installer release && make dev-httpd-start` then `make test-vm VM_STEP=…` | ✅ | ~15–30 min | The appliance contract end to end on real KVM: installer ISO, first boot, CP, portal, nginx gates, containers, data plane, signing — plus a real UEFI boot and a real DHCP lease for the LAN identity | GPU inference (CPU-only host); thermal behavior |
+| D | Appliance VM smoke (libvirt) | `make build-installer release && make dev-httpd-start` then `make test-vm VM_STEP=…` | ✅ | ~15–30 min | The appliance contract end to end on real KVM: installer ISO, first boot, CP, portal, nginx gates, containers, data plane, signing — plus a real UEFI boot and a real DHCP lease for the LAN identity | GPU inference (the D+ passthrough variants and phase G cover those); thermal behavior |
+| D+ | GPU-passthrough smoke variants | `make test-qemu-gpu-amd` / `test-qemu-gpu-nvidia` (per-host devices in `scripts/vfio-devices.env`) | ✅ | ~20–30 min per variant, after a one-time image build | The dGPU inference paths end to end on real KVM with the card passed through: vfio bind, backend selection, model weights resident in VRAM, chat served by llama-server on the GPU | iGPU paths (Strix Halo), thermal behavior — still G |
 | F | Release drill (human) | `documentation/RELEASE.md` part 4 | ❌ (signing hardware) | hours | The real release chain: signing key, channel resolution, rollback on real hardware | Defects the lower phases should have caught |
 | G | Bare-metal checkpoints | `M*/PLAN.md` BM-1…4 | ❌ | hours | The GPU paths (gfx1151 Vulkan, CUDA), thermal, real NVMe, real UEFI | Repeatability — run on milestones, not per commit |
 
@@ -169,6 +170,51 @@ The e2e's 14–16 GiB model load fits in this footprint (a 48 GiB host runs the
 (`--e2e-chat`) because it is the long pole (~20 min per model pull/load), not
 because the host can't afford it.
 
+### D+ — GPU-passthrough smoke variants (`make test-qemu-gpu-amd` / `-nvidia`)
+
+The dGPU inference paths (Vulkan on a Navi 33-class card, CUDA on a TU116) run
+here rather than in G: each variant builds the `appliance-qemu-<variant>`
+profile — exactly one guest GPU stack, so lemond's `select_backend` picks
+vulkan/cuda over cpu — then boots it under QEMU with the matching physical
+card's functions passed through vfio-pci at runtime (`scripts/vfio-bind.sh`;
+no host reboot — see its header for why that beats `vfio-pci.ids=` on the
+kernel cmdline). The smoke then runs the full suite with variant-aware
+assertions: readiness, plan state consistent with the catalog (never a
+hardcoded model id), **model weights resident in VRAM** (`nvidia-smi` /
+amdgpu sysfs ≥ ~2 GiB) and one short completion that must *increase*
+lemond's "Inference completed" journal count. The residency + journal gates
+are load-bearing: plan/inventory checks pass while inference silently falls
+back to CPU, and nothing else catches it.
+
+**Host requirements (package/system prerequisites):**
+
+- **QEMU with KVM** — `qemu-system-x86_64` from PATH, nix, or via `QEMU_BIN`.
+  The pcie-root-port the card must sit behind is emitted by
+  `vfio-bind.sh --qemu-args` (amdgpu needs PCIe atomics; on QEMU's default
+  bus-0 slot SMU init fails and no render node appears).
+- **IOMMU enabled** (`/sys/kernel/iommu_groups/` populated; enable in firmware,
+  plus the kernel's `amd_iommu=on` / `intel_iommu=on` if not on by default) and
+  the `vfio-pci` module available. The bind script verifies group isolation —
+  it refuses to pass a card whose group holds any other device.
+- **Root for bind/unbind** (`sudo`): rebinding drivers and opening
+  `/dev/vfio/<group>` to the invoking user needs it; `--qemu-args` is
+  read-only and runs as any user.
+- **memlock**: vfio pins *all* guest RAM, so the invoking user needs
+  `ulimit -l unlimited` (`limits.d` entry + a *fresh* login shell — a running
+  session keeps its old limit; the smoke pre-flights this with the exact fix)
+  and the guest's `lemond.service` carries `LimitMEMLOCK=infinity`.
+- **Per-host device lists**: copy `scripts/vfio-devices.env.example` to
+  `scripts/vfio-devices.env` (gitignored) and list every PCI function of each
+  card. Exported `LEMONSEED_VFIO_AMD_DEVS` / `LEMONSEED_VFIO_NVIDIA_DEVS`
+  override the file, which overrides the built-in defaults.
+  vendor:device IDs are read from sysfs at bind time — a different card needs
+  no code change.
+
+Artifacts land in `out/latest-qemu-{amd,nvidia}/`; the NVIDIA (CUDA closure)
+image's first build is large and slow. `QEMU_KEEP_VM=1` leaves the guest up
+afterwards for browser-based testing. What stays in G: iGPU paths (Strix Halo
+gfx1151), thermal behavior, real NVMe.
+
 ### F — Release drill (human)
 
 `documentation/RELEASE.md` part 4, per release: production-signed release set,
@@ -183,9 +229,10 @@ first.
 
 ### G — Bare-metal checkpoints (BM-1…4)
 
-Human-operated hardware, per milestone checkpoint. The only place the GPU
-paths exist (gfx1151 Vulkan on Strix Halo, CUDA on NVIDIA), along with thermal
-behavior, real NVMe, real UEFI and model switching in the panel. Run on
+Human-operated hardware, per milestone checkpoint. The iGPU path (gfx1151
+Vulkan on Strix Halo), thermal behavior, real NVMe, real UEFI and model
+switching in the panel live here; the dGPU inference paths already run as the
+D+ passthrough variants above. Run on
 milestones, not per commit: bare metal is the slowest lap, and every defect
 that can be found in D or E should be found there first.
 
@@ -197,6 +244,7 @@ that can be found in D or E should be found there first.
 | End of every sprint | A, plus D when the change touched boot, gateway, CP HTTP, the data plane or modules |
 | Update/repart/signing code changes | B |
 | Gateway config changes | C |
+| Inference / QEMU profile changes | D, plus the matching `test-qemu-gpu-*` variant when a backend path changed |
 | Per release | A → B → D → F → G if a GPU path changed |
 | Per hardware milestone | G (BM-1…4) |
 
@@ -208,6 +256,8 @@ that can be found in D or E should be found there first.
 | A catalog-sized serving context reaching the load command (`ctx_size` → `--ctx-size`) | **A** — `test_control_plane.ChatReadyTests.test_catalog_ctx_size_is_passed_to_the_load` (+ the no-`ctx_size` default test) |
 | Tool calling end to end (gateway registered, chat uses a tool, OWUI carries the answer) | **D** — the `QEMU_E2E_CHAT=1` M9 e2e block: LiteLLM `/v1/chat/completions` with an explicit MCP tools block (the proxy attaches configured `mcp_servers` only on request), then OWUI's own chat API asserting a tool-derived answer. The OWUI connection itself is policy-managed (`tool_server.connections` → LiteLLM `/mcp`, bearer master key, wildcard read grant) — see the policy engine unit tests |
 | Portal JS behavior (banner copy, mid-op re-render freeze, status refresh) | Not unit-tested — it is DOM logic over a real browser; verified in **D** by exercising install/enable/disable/remove through the gateway and reading the served page's assertions |
+| Silent CPU fallback under passthrough (`ggml_cuda_init` fails after backend selection; plan/inventory stay green) | **D+** — the GPU variants gate on model weights resident in VRAM + an "Inference completed" journal-count increase, which no cheaper level can execute |
+| vfio/memlock misconfiguration (unbound function, non-isolated IOMMU group, 8 MiB memlock) | **D+** pre-flight — `vfio-bind.sh` and the smoke's memlock check fail before boot with the exact remediation, so a bad host state costs seconds, not a debug cycle |
 
 ## Escalation when a phase finds a defect
 

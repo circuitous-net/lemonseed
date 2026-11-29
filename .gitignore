@@ -23,3 +23,5 @@ __pycache__/
 .vendor/
 .xdg-cache/
 .tmp/
+# Per-host GPU passthrough device lists (see vfio-devices.env.example)
+/scripts/vfio-devices.env
