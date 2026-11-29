@@ -26,7 +26,7 @@ DISK ?=
 
 .PHONY: help build-production build-qemu build-installer release release-github-beta release-github-stable run-qemu qemu-clean clean keys \
 	repart-generate disk-repart grub-cfg repart-test update-test test test-qemu \
-	test-update-unit check-untracked nix-gc lint refresh-image-pins check-image-pins \
+	test-update-unit check-untracked nix-gc lint refresh-image-pins check-image-pins check-lemonade-pin \
 	release-verify \
 	test-gateway dev-httpd-start dev-httpd-stop
 
@@ -59,6 +59,7 @@ help:
 	@echo "  make refresh-image-pins  Rebase container image pins to current digests"
 	@echo "                         (KEYS=valkey to limit; asks the registry, no pull)"
 	@echo "  make check-image-pins    Report pins whose upstream digest has moved"
+	@echo "  make check-lemonade-pin  Report nix-amd-ai flake drift (Lemonade version vs our lock)"
 	@echo "  make check-untracked   Fail if untracked (non-ignored) files exist"
 	@echo "  make nix-gc            Soft Nix GC (drop stale build roots; no -d)"
 	@echo "  make clean             Remove out/"
@@ -212,6 +213,9 @@ refresh-image-pins:
 # Needs the network, which is why it is not part of make test.
 check-image-pins:
 	python3 "$(ROOT)/scripts/refresh-image-pins.py" --check
+
+check-lemonade-pin:
+	"$(ROOT)/scripts/check-lemonade-pin.py"
 
 nix-gc:
 	"$(ROOT)/scripts/nix-gc.sh"
