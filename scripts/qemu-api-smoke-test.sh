@@ -2947,6 +2947,48 @@ if d.get("state") != "selected":
     sys.exit(1)
 print("OK: chat plan selected — GPU backend installed and model fits")
 PY
+
+    # --- GPU offload health (llama.cpp silently falls back to CPU when
+    # CUDA/Vulkan init fails at runtime — the regression this suite caught) —
+    # so assert the model weights are actually resident in GPU VRAM.
+    gpu_ssh() {
+      ssh -i "${ROOT}/keys/qemu/smoke-ssh-ed25519" -p 19222 \
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o ConnectTimeout=5 -o LogLevel=ERROR root@127.0.0.1 "$@"
+    }
+    case "${QEMU_GPU}" in
+      nvidia)
+        vram_used_mib="$(gpu_ssh "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits" | tr -d ' ,')"
+        ;;
+      amd)
+        # amdgpu exposes VRAM usage on the DRM device; find the AMD card by vendor
+        vram_used_mib="$(gpu_ssh 'for c in /sys/class/drm/card*; do if grep -q 0x1002 "$c/device/vendor" 2>/dev/null; then cat "$c/device/mem_info_vram_used" 2>/dev/null; fi; done' | head -1 | tr -d ' \n')"
+        vram_used_mib=$(( ${vram_used_mib:-0} / 1048576 ))
+        ;;
+    esac
+    if [[ ! "${vram_used_mib:-}" =~ ^[0-9]+$ ]] || (( vram_used_mib < 2000 )); then
+      echo "FAIL: model weights not resident in GPU VRAM (used=${vram_used_mib:-?} MiB) — llama.cpp likely fell back to CPU" >&2
+      exit 1
+    fi
+    echo "OK: model weights resident in GPU VRAM (${vram_used_mib} MiB, ${QEMU_GPU})"
+
+    # Short chat end-to-end through the household path; then tie it to
+    # llama-server by counting lemond's journal inference entries.
+    inf_pre="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
+    curl -fsS --max-time 90 -b "${COOKIE_JAR}" \
+      --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+      "http://${AUTH_HOST}:${HOST_PORT}/api/v1/chat/completions" \
+      -H 'Content-Type: application/json' \
+      -d '{"model":"Lemonseed AI","messages":[{"role":"user","content":"Reply with just OK"}],"max_tokens":12}' \
+      > /tmp/qemu-gpu-chat.json
+    sleep 5
+    inf_post="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
+    if [[ "${inf_post:-0}" -le "${inf_pre:-0}" ]]; then
+      echo "FAIL: short chat did not reach llama-server (inference count ${inf_pre} -> ${inf_post})" >&2
+      exit 1
+    fi
+    chat_reply="$(python3 -c 'import json; d=json.load(open("/tmp/qemu-gpu-chat.json")); print(str(d.get("choices",[{}])[0].get("message",{}).get("content",""))[:40])')"
+    echo "OK: short chat served by llama-server (${inf_pre} -> ${inf_post} inferences): ${chat_reply}"
   fi
 
   # The model pull outruns the admin session's idle TTL; re-authenticate or
