@@ -86,7 +86,7 @@ Shipped milestones are summarized here; the reasoning and phase plans live in `r
 | **M6.2 — Edge auth** | CP-native login (signed session cookies), nginx `auth_request` gate, trusted-header identity into OWUI | same record, §M6.2 |
 | **M6.3a — Policy seeding** | Open WebUI env seeds for household defaults (autocomplete off, workspace off, identity prompt, …) | same record |
 | **M6.3b — Durable config + reconciliation** | OWUI `config` table authoritative; manifest-driven reconcile engine; nginx write guards; admin reset window | [`roadmap/M6/OWUI-DURABLE-CONFIG-M63B.md`](./roadmap/M6/OWUI-DURABLE-CONFIG-M63B.md) + `OWUI-POLICY-ENGINE.md`, `OWUI-PHASE4-PORTAL-GUARDS.md`, `OWUI-PHASE4B-ENFORCEMENT.md` |
-| **M6.4 — AMD GPU support** | Vulkan backend (Mesa RADV) for dGPU + Strix iGPU; runtime backend dispatch. **Validated on real Strix Halo hardware** (Ryzen AI Max+ 395 APU, shared-memory iGPU); the `ttm.pages_limit` shared-memory split and GTT-sized reporting both work end to end. **Not yet validated: AMD dGPU (PCIe card)** — implemented and unit-covered, but no discrete AMD card has been booted. QEMU is CPU-only, so no automated test loads a model through Vulkan | [`roadmap/M6/AMD-VULKAN-M64.md`](./roadmap/M6/AMD-VULKAN-M64.md) |
+| **M6.4 — AMD GPU support** | Vulkan backend (Mesa RADV) for dGPU + Strix iGPU; runtime backend dispatch. **Validated on real Strix Halo hardware** (Ryzen AI Max+ 395 APU, shared-memory iGPU); the `ttm.pages_limit` shared-memory split and GTT-sized reporting both work end to end. **AMD dGPU (PCIe card) validated in QEMU via GPU passthrough** (M9 P7 close-out: the `make test-qemu-gpu-amd` e2e binds a real RX 7600 to vfio-pci and asserts discovery, backend selection, planner fit on real VRAM, and chat served on the GPU) | [`roadmap/M6/AMD-VULKAN-M64.md`](./roadmap/M6/AMD-VULKAN-M64.md) |
 | **M6.5 — Model picker** | Portal model picker (families + best-fit), model disk-space maintenance | [`roadmap/M6/MODEL-PICKER-M65.md`](./roadmap/M6/MODEL-PICKER-M65.md) |
 | **M6.6 — Session & error contract** | Sliding sessions in Valkey + Postgres generation counter, one XHR status contract (`portalFetch`: 401 → `/login` in the top frame, 403 surfaced, 5xx capped backoff), `/api/status` public subset + gated `/api/system`, branded gateway error pages + self-reload, one shared stylesheet root, container-image pins | [`roadmap/M6/SESSION-AND-ERROR-CONTRACT-M66.md`](./roadmap/M6/SESSION-AND-ERROR-CONTRACT-M66.md) |
 | **M7 P2 — SRP-6a sign-in** | Password never crosses the wire: SRP challenge/verify CP routes + client-side enrollment, browser-side SHA-256 with KAT self-check, bcrypt login path **deleted** (`POST /login` → 405), Valkey-backed sign-in rate limit, schema v5 (since folded into the baseline, §3.3) | [`roadmap/M7/PLAN.md`](./roadmap/M7/PLAN.md) |
@@ -97,12 +97,14 @@ Shipped milestones are summarized here; the reasoning and phase plans live in `r
 M6.1–M6.5 are all landed. **M6.4's coverage differs by AMD platform.** The **Strix Halo APU**
 path (Ryzen AI Max+ 395 class — one chip, CPU + GPU, memory shared between them) is
 **validated on real hardware**, including the `amdgpu-kernel-params.sh` shared-memory
-carve-out and GTT-sized VRAM reporting. What remains unvalidated is the **AMD dGPU** path: a
-PCIe Radeon card. That code exists and is unit-covered, but no discrete AMD card has been
-booted on the appliance. The distinction matters because the two paths have different memory
-semantics — the APU's model budget comes from a GRUB `ttm.pages_limit` carve-out of system
-RAM, a dGPU's from its own VRAM. Separately, no *automated* test exercises Vulkan at all: the
-QEMU profile pins `llamacppBackend = "cpu"`. See
+carve-out and GTT-sized VRAM reporting. The **AMD dGPU** path (a PCIe Radeon card) is now validated in QEMU via GPU
+passthrough — a real RX 7600 bound to vfio-pci, with planner fit arithmetic against the
+card's own VRAM and chat asserted end to end (`make test-qemu-gpu-amd`; an NVIDIA CUDA
+variant covers the other stack). Bare metal is the only thing it has not run on: no
+discrete AMD card has been booted outside a VM, and the memory-semantics distinction still
+matters — the APU's model budget comes from a GRUB `ttm.pages_limit` carve-out of system
+RAM, a dGPU's from its own VRAM. The QEMU profile pins `llamacppBackend = "cpu"`, but the
+passthrough variants prove Vulkan/CUDA end to end. See
 [`roadmap/M6/AMD-VULKAN-M64.md`](./roadmap/M6/AMD-VULKAN-M64.md).
 
 M6 close-out also carries **P0** (lint gate + test determinism; `make lint` is now the gate, and the suspected suite flake was disproven) and **P7** (build cycle time; [`roadmap/M6/BUILD-CYCLE-TIME-P7.md`](./roadmap/M6/BUILD-CYCLE-TIME-P7.md)).
@@ -797,7 +799,7 @@ Moved to [BACKLOG](./roadmap/BACKLOG.md)
 | Inference runtime | **`lemond` embedded in SquashFS** (headless); Docker is not the Lemonade path |
 | Module updates | Blue/green: start new → health-check → nginx cutover → stop old; CP supervisor owns lifecycle, not Docker restart policies |
 | Container image pins | One pins file (`control-plane/container-images.json`) read by Nix at eval **and** by the CP at runtime; run by **digest**, falling back to the tag only when the image carries no `RepoDigests` (our QEMU tarballs). `make refresh-image-pins` / `check-image-pins` bump and audit them. **No `docker pull` on the boot path** — the CP supervisor pulls off-critical-path and reports through `/api/data`; the boot path runs only what is local and logs the reference it used |
-| GPU | Drivers in base; NVIDIA CUDA + AMD Vulkan (Mesa RADV); single image covers both; GPU modules load only when the hardware is present — a udev modalias rule (`services.udev.extraRules`, PCI class 03, vendor 1002/10de) fires `modprobe` on device add, so AMD-only boxes never load the NVIDIA stack (and vice versa; udev's built-in coldplug missed amdgpu on an updated image, and a manual `modprobe` bound instantly — hence the explicit rule); no VRAM pooling; ROCm/NPU deferred. NVIDIA validated on hardware; AMD **Strix Halo APU validated on hardware**; AMD **dGPU (PCIe) implemented but never booted** on the appliance |
+| GPU | Drivers in base; NVIDIA CUDA + AMD Vulkan (Mesa RADV); single image covers both; GPU modules load only when the hardware is present — a udev modalias rule (`services.udev.extraRules`, PCI class 03, vendor 1002/10de) fires `modprobe` on device add, so AMD-only boxes never load the NVIDIA stack (and vice versa; udev's built-in coldplug missed amdgpu on an updated image, and a manual `modprobe` bound instantly — hence the explicit rule); no VRAM pooling; ROCm/NPU deferred. NVIDIA validated on hardware; AMD **Strix Halo APU validated on hardware**; AMD **dGPU (PCIe) validated in QEMU via GPU passthrough** (`make test-qemu-gpu-amd`, M9 P7 close-out — not yet on bare metal) |
 | Inference UX | Open WebUI primary; catalog-selected LLM via `lemond` |
 | Models | Stored under `/var/lib/lemonseed/`; versioned catalog fit; LRU disk-space maintenance; `auto_check_model_updates` off |
 | llama.cpp release | **Build from source at image-build time, pinned to a tagged upstream release** (never HEAD). One build per backend (`llamacpp-cpu`/`-cuda`/`-vulkan`) that lemond is pointed at; backend choice is the CP's (`select_backend`), not lemond's. CUDA is our own source build; CPU/Vulkan track `nix-amd-ai`. |

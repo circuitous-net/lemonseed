@@ -43,7 +43,7 @@ tools get one gateway, and other LAN apps get an OpenAI-compatible endpoint.
 | P4 | Live API health | no | no |
 | P5 | **Lemonade 2026.46 engine upgrade + model catalog refresh** — P5.1 engine bump + API re-baseline; P5.2 HTTP job surface + build-time catalog refresh and registration; P5.3 container backends + native-pin retirement (D43) | **yes — engine pin, catalog registration, container-engine bring-up** | BM-2 |
 | P6 | Hermes (Application module) | **yes — dedicated design document** | BM-3 |
-| P7 | AMD dGPU bare-metal validation | no | BM-4 |
+| P7 | AMD dGPU bare-metal validation | no | ~~BM-4~~ closed as built — validated via QEMU GPU passthrough (no second dGPU available) |
 
 **Why the upgrade sits here.** The module-framework phases (P2–P4) never touch
 the inference core, so building them first does not create rework; P5 is one
@@ -264,6 +264,49 @@ with the v1 service set **fetch, duckduckgo, memory, time**:
 
 QEMU green; a tool call exercised through OWUI on BM-1.
 
+> **As built (M9 P3):** the shipped module is `mcp-gateway` ("Basic AI Tools"),
+> but it is **not** upstream's `docker/mcp-gateway`: that image is a supervisor
+> spawning one sibling container per server and needs docker.sock, which cannot
+> live inside the one-container module contract (verified empirically before
+> designing around it — upstream stays in BACKLOG with the additive
+> `docker.containers: []` path). The in-tree recipe (`pkgs/mcp-gateway`,
+> `dockerTools.buildLayeredImage`; no registry serves it, so a boot-time
+> `docker load` unit satisfies `_pull_image`'s local-tag check) bundles
+> fetch/duckduckgo/memory/time as one FastMCP server. Each MCP server is its
+> own module registering via the spec's `platform.litellm.mcp_server`
+> contribution; LiteLLM rejects hyphens in `mcp_servers` keys, and the catalog
+> validates contribution names against that rule at render time.
+>
+> The OWUI side became **policy-managed rather than written-once**: the
+> reconcile writes one `tool_server.connections` entry (`/mcp`, bearer master
+> key resolved through the policy engine's secret resolver — never a literal —
+> and its setting key carries its own masking so the portal cannot leak it)
+> with the wildcard read grant, plus two owned model-row defaults without
+> which the connection alone still delivers no tools: `meta.toolIds`
+> (`["server:mcp:lemonseed-tools"]`) and `params.function_calling: "default"`
+> (the `legacy` mode suppresses native tool attachment). Both self-heal through
+> an owned-subkey merge that sends a **full** ModelForm — the update endpoint
+> resets every omitted optional field.
+>
+> Verified empirically against the pinned LiteLLM v1.108.x, not docs:
+> `/v1/mcp/tools` returns server-PREFIXED names while the REST pair
+> (`/mcp-rest/tools/list|call`) takes UNPREFIXED names plus an opaque
+> `server_id`; chat completions never auto-inject MCP tools (only an explicit
+> `{"type":"mcp",...}` block in the request's `tools` triggers server-side
+> execution, and with `require_approval: "never"` no `tool_calls` ever appear
+> in the response); FastMCP's default localhost-only Host allowlist 421s every
+> container-to-container caller until transport security names the real hosts.
+> The chat-level proof is the E2E_CHAT=1 smoke rung — send the MCP tools block,
+> then parse `get_current_time`'s answer against the test box's wall clock; a
+> bare completion or a tools-list assertion proves nothing (one run "passed"
+> on a hallucinated date). The usage assertion rides `mcp_proxy.py`
+> (`/_lemonseed/api/mcp/tools|call`, session-gated, server_id resolved
+> server-side). Operational facts baked into the smoke: the model pull outruns
+> the admin session TTL (SRP re-login before late assertions), M9 P3's own run
+> uninstalls the gateway so the E2E test reinstalls it first, and enabling a
+> module recreates LiteLLM's container — one-shot calls race that restart, so
+> poll.
+
 ---
 
 ## P4 — Live API health
@@ -289,6 +332,36 @@ the guest and assert the status flips and recovers.
 
 QEMU green; `/api/data` and `/api/modules` never claim healthy while a live check
 fails.
+
+> **As built (M9 P4):** deep probes wired into every supervisor on the 15 s
+> tick — Postgres (`pg_isready` **plus** `SELECT 1` through `db._connect`; the
+> first cut built its own passwordless connection and only an on-appliance run
+> caught it, so a regression test now pins that the probe never constructs its
+> own connection), Valkey (raw RESP PING — catches `-LOADING mid-RDB`/OOM
+> states that still answer TCP), lemond (key-gated `GET /v1/health`; the CP
+> already holds the key, and the synchronous per-request portal probe moved
+> onto the tick), LiteLLM (`/health/readiness`) — and OWUI plus every module
+> via Docker HEALTHCHECK or spec `docker.probe {port, path}`, with the install
+> gate refusing a module that declares neither. Standing rules as built: no
+> bare-TCP fallback ever (a paused container still completes the handshake —
+> port-open is not health); snapshots serve tracker verdicts verbatim, never
+> probing on the request path; `{state, last_error, checked_at}` so panels say
+> *why*; unhealthy after 4 consecutive failing ticks, one healthy probe
+> recovers immediately. **Detection and healing are two-phase by design** —
+> surface the verdict, heal next tick (`heal_pending` marker) — which is what
+> makes the smoke's fault-injection gate assertable at all: `docker pause` a
+> data service inside the guest over the qemu-test profile's sshd (protocol-
+> level, because `docker stop` never reaches the deep-probe path), poll ~1 s
+> for an unhealthy verdict with last_error, then recovery with no manual
+> intervention. Supporting fixes landed with it: bounded psycopg2
+> `connect_timeout` (an unbounded probe froze the supervision loop itself),
+> two-phase healing kept in lockstep with the gate's assertion, LiteLLM status
+> served without the supervisor lock, and data-service-outage auth resilience —
+> a blip must not sign the household out (the generation cache has **no TTL**;
+> it refreshes on every successful read), no per-request live probes in
+> snapshots, and a single failed record leaves `ready` immediately rather than
+> hiding behind the mask. Telemetry gained GPU-aware LOAD (= max(cpu, gpu))
+> and a log-scale NET bar with EWMA smoothing.
 
 ---
 
@@ -459,6 +532,21 @@ unless discovery or fit arithmetic surfaces a defect.
 
 Documented BM run; hardware-support matrix updated. *(This phase's bare-metal
 checkpoint is BM-4.)*
+
+> **As built (M9 P7 — closed functionally complete, 2026-11):** the dGPU path
+> has been validated end to end with real PCIe passthrough: the dev host's RX
+> 7600 (Navi 33, `1002:7480`) binds at runtime to vfio-pci and boots the
+> appliance's AMD Vulkan stack in QEMU — discovery, backend selection, planner
+> fit against the card's own VRAM (a weights-residency gate ≥ ~2 GiB), and a
+> chat completion served by llama-server on the GPU are all asserted by
+> `make test-qemu-gpu-amd`; an NVIDIA CUDA variant (`test-qemu-gpu-nvidia`,
+> GTX 1660 SUPER) proves the other stack. This exercises every code path BM-4
+> would have except bare-metal-specific behavior (thermal, real firmware,
+> sustained performance). **Owner decision:** no second AMD dGPU is available
+> for a bare-metal run, so the phase closes here; the hardware-support matrix
+> records "validated in QEMU via GPU passthrough" rather than a BM claim. The
+> testing capability itself is documented in `documentation/TESTING.md`
+> (phase D+).
 
 ---
 
