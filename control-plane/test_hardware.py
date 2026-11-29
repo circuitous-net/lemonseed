@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for AMD/Vulkan hardware detection and the vendor-aware planner.
-
-No GPU, Vulkan, or lemond required — vulkaninfo / nvidia-smi / lemond HTTP are
-mocked.
+"""Unit tests for GPU discovery via lemond system-info and the vendor-aware
+planner. No GPU or lemond required — lemond HTTP / nvidia-smi are mocked.
 """
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -30,145 +27,70 @@ deviceType     = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
 """
 
 
-class VulkanDetectionTests(unittest.TestCase):
-    @mock.patch.object(
-        hardware.subprocess,
-        "check_output",
-        return_value=VULKANINFO_SUMMARY,
-    )
-    def test_parses_amd_device(self, _co: mock.Mock) -> None:
-        gpus = hardware._amd_gpus_vulkaninfo()
+class SystemInfoAmdGpuTests(unittest.TestCase):
+    """46.2 enumerates AMD in devices.amd_gpu — budget on virtual_mem_gb."""
+
+    def test_virtual_mem_is_the_plan_budget(self) -> None:
+        # Real 46.2 entry (Radeon 8060S, from upstream's own API doc): the
+        # dedicated vram_gb carve is tiny; the model must fit in the shared
+        # virtual_mem_gb budget.
+        info = {
+            "devices": {
+                "amd_gpu": [
+                    {"available": True, "family": "gfx1151", "integrated": True,
+                     "name": "Radeon 8060S Graphics (gfx1151)",
+                     "virtual_mem_gb": 61.3, "vram_gb": 0.5},
+                ],
+            },
+        }
+        gpus = hardware._gpus_from_system_info(info)
         self.assertEqual(len(gpus), 1)
         self.assertEqual(gpus[0]["vendor"], "amd")
-        self.assertEqual(gpus[0]["name"], "AMD Radeon RX 6800")
-        self.assertEqual(gpus[0]["device_type"], "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU")
-        # vulkaninfo does not expose VRAM.
-        self.assertEqual(gpus[0]["vram_gb"], 0)
+        self.assertAlmostEqual(gpus[0]["vram_gb"], 61.3, places=2)
+        self.assertEqual(gpus[0]["family"], "gfx1151")
+        self.assertTrue(gpus[0]["integrated"])
 
-    @mock.patch.object(
-        hardware.subprocess,
-        "check_output",
-        side_effect=FileNotFoundError("vulkaninfo not installed"),
-    )
-    def test_missing_tool_returns_empty(self, _co: mock.Mock) -> None:
-        self.assertEqual(hardware._amd_gpus_vulkaninfo(), [])
+    def test_dgpu_without_virtual_mem_uses_vram(self) -> None:
+        # A discrete card reports its own VRAM; virtual_mem_gb may be absent.
+        info = {
+            "devices": {
+                "amd_gpu": [
+                    {"available": True, "family": "gfx1101", "integrated": False,
+                     "name": "Radeon RX 7600", "vram_gb": 8.0},
+                ],
+            },
+        }
+        gpus = hardware._gpus_from_system_info(info)
+        self.assertEqual(gpus[0]["vram_gb"], 8.0)
+        self.assertFalse(gpus[0]["integrated"])
 
-    @mock.patch.object(
-        hardware.subprocess,
-        "check_output",
-        side_effect=subprocess.CalledProcessError(1, "vulkaninfo"),
-    )
-    def test_nonzero_exit_returns_empty(self, _co: mock.Mock) -> None:
-        self.assertEqual(hardware._amd_gpus_vulkaninfo(), [])
+    def test_unavailable_amd_placeholder_skipped(self) -> None:
+        info = {
+            "devices": {"amd_gpu": [
+                {"available": False, "name": "", "error": "No AMD GPU found"},
+            ]},
+        }
+        self.assertEqual(hardware._gpus_from_system_info(info), [])
 
-
-class LlvmpipeFilterTests(unittest.TestCase):
-    """vulkaninfo CPU-type devices (llvmpipe) must be excluded."""
-
-    VULKANINFO_LLVMPIPE = """GPU0:
-apiVersion     = 1.4.300
-driverID       = MESA
-driverName     = llvmpipe
-deviceName     = llvmpipe (LLVM 21.1.8, 256 bits)
-deviceType     = PHYSICAL_DEVICE_TYPE_CPU
-"""
-
-    VULKANINFO_IGPU = """GPU0:
-apiVersion     = 1.4.300
-driverID       = AMD
-driverName     = radv
-deviceName     = AMD Radeon 8060S Graphics
-deviceType     = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
-"""
-
-    # Two devices: llvmpipe (CPU) + real iGPU. The parser must use the
-    # GPU header lines as device boundaries (deviceType appears before
-    # deviceName within each block).
-    VULKANINFO_BOTH = """GPU0:
-apiVersion     = 1.4.300
-driverID       = MESA
-driverName     = llvmpipe
-deviceName     = llvmpipe (LLVM 21.1.8, 256 bits)
-deviceType     = PHYSICAL_DEVICE_TYPE_CPU
-GPU1:
-apiVersion     = 1.4.300
-driverID       = AMD
-driverName     = radv
-deviceName     = AMD Radeon 8060S Graphics
-deviceType     = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
-"""
-
-    @mock.patch.object(
-        hardware.subprocess,
-        "check_output",
-        return_value=VULKANINFO_LLVMPIPE,
-    )
-    def test_llvmpipe_only_returns_empty(self, _co: mock.Mock) -> None:
-        # A box with only the software renderer has no real GPU.
-        self.assertEqual(hardware._amd_gpus_vulkaninfo(), [])
-
-    @mock.patch.object(
-        hardware.subprocess,
-        "check_output",
-        return_value=VULKANINFO_IGPU,
-    )
-    def test_integrated_gpu_is_kept(self, _co: mock.Mock) -> None:
-        gpus = hardware._amd_gpus_vulkaninfo()
-        self.assertEqual(len(gpus), 1)
-        self.assertEqual(gpus[0]["name"], "AMD Radeon 8060S Graphics")
-        self.assertEqual(gpus[0]["device_type"], "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU")
-
-    @mock.patch.object(
-        hardware.subprocess,
-        "check_output",
-        return_value=VULKANINFO_BOTH,
-    )
-    def test_llvmpipe_filtered_igpu_kept(self, _co: mock.Mock) -> None:
-        gpus = hardware._amd_gpus_vulkaninfo()
-        self.assertEqual(len(gpus), 1)
-        self.assertEqual(gpus[0]["name"], "AMD Radeon 8060S Graphics")
-        self.assertEqual(gpus[0]["index"], 0)
-
-
-class LlamaCliDetectionTests(unittest.TestCase):
-    """llama-cli --list-devices reports real GTT/VRAM sizes (vulkaninfo does not)."""
-
-    LLAMA_CLI_OUTPUT = """CPU: AMD Ryzen AI Max+ 395 with Radeon 8060S Graphics (64 threads)
-Total size: 64384 MiB
-Vulkan0: AMD Radeon 8060S Graphics (RADV STRIX_HALO) (56210 MiB, 50007 MiB free)
-"""
-
-    LLAMA_CLI_MULTI = """CPU: Intel Core i9 (16 threads)
-Total size: 32768 MiB
-Vulkan0: AMD Radeon RX 6800 (RADV NAVI10) (16384 MiB, 16000 MiB free)
-Vulkan1: AMD Radeon RX 6800 (RADV NAVI10) (16384 MiB, 16000 MiB free)
-"""
-
-    def _run(self, output: str) -> list:
-        with mock.patch.object(hardware.Path, "exists", return_value=True), \
-             mock.patch.object(hardware.subprocess, "check_output", return_value=output):
-            return hardware._amd_gpus_llama_cli()
-
-    def test_parses_single_device(self) -> None:
-        gpus = self._run(self.LLAMA_CLI_OUTPUT)
-        self.assertEqual(len(gpus), 1)
-        self.assertEqual(gpus[0]["vendor"], "amd")
-        self.assertEqual(gpus[0]["name"], "AMD Radeon 8060S Graphics (RADV STRIX_HALO)")
-        self.assertAlmostEqual(gpus[0]["vram_gb"], 56210 / 1024.0, places=1)
-
-    def test_parses_multiple_devices(self) -> None:
-        gpus = self._run(self.LLAMA_CLI_MULTI)
+    def test_both_vendors_no_double_count(self) -> None:
+        # Each vendor is enumerated exactly once from its own device list —
+        # the old llama-cli/vulkaninfo probes needed name de-duping; that
+        # whole class of double counting is gone.
+        info = {
+            "devices": {
+                "amd_gpu": [
+                    {"available": True, "family": "gfx1101", "integrated": False,
+                     "name": "Radeon RX 7600", "virtual_mem_gb": 8.0},
+                ],
+                "nvidia_gpu": [
+                    {"available": True, "index": 0, "family": "sm_75",
+                     "name": "GeForce GTX 1660 SUPER"},
+                ],
+            },
+        }
+        gpus = hardware._gpus_from_system_info(info)
         self.assertEqual(len(gpus), 2)
-        self.assertEqual(gpus[0]["name"], "AMD Radeon RX 6800 (RADV NAVI10)")
-        self.assertEqual(gpus[1]["index"], 1)
-
-    def test_missing_binary_returns_empty(self) -> None:
-        with mock.patch.object(hardware.Path, "exists", return_value=False):
-            self.assertEqual(hardware._amd_gpus_llama_cli(), [])
-
-    def test_no_vulkan_devices_returns_empty(self) -> None:
-        out = "CPU: Intel Core i5 (8 threads)\nTotal size: 16384 MiB\n"
-        self.assertEqual(self._run(out), [])
+        self.assertEqual({g["vendor"] for g in gpus}, {"amd", "nvidia"})
 
 
 class SystemInfoNvidiaFilterTests(unittest.TestCase):
@@ -211,6 +133,43 @@ class SystemInfoNvidiaFilterTests(unittest.TestCase):
         gpus = hardware._gpus_from_system_info(info)
         self.assertEqual(len(gpus), 1)
         self.assertEqual(gpus[0]["name"], "RTX 3090")
+
+
+class NvidiaCapacityFillTests(unittest.TestCase):
+    """46.2's nvidia entries carry no vram_gb — _collect_gpus fills from smi."""
+
+    def _reset(self) -> None:
+        hardware._GPU_CACHE = []
+        hardware._GPU_COLLECTED = False
+
+    def test_smi_fills_missing_capacity_by_index(self) -> None:
+        self._reset()
+        info = {"devices": {"amd_gpu": [], "nvidia_gpu": [
+            {"available": True, "index": 0, "family": "sm_75",
+             "name": "GeForce GTX 1660 SUPER"},
+        ]}}
+        with mock.patch.object(hardware, "_lemond_get", return_value=info), \
+             mock.patch.object(hardware, "_nvidia_gpus_smi",
+                               return_value=[{"index": 0, "name": "GTX 1660 SUPER",
+                                              "vram_gb": 6.0, "driver_version": "560"}]) as smi:
+            gpus = hardware._collect_gpus()
+        self.assertEqual(len(gpus), 1)
+        self.assertAlmostEqual(gpus[0]["vram_gb"], 6.0)
+        self.assertEqual(gpus[0]["driver_version"], "560")
+        smi.assert_called_once()
+        self._reset()
+
+    def test_smi_not_called_when_capacity_present(self) -> None:
+        self._reset()
+        info = {"devices": {"amd_gpu": [], "nvidia_gpu": [
+            {"available": True, "index": 0, "name": "RTX 3090", "vram_gb": 24},
+        ]}}
+        with mock.patch.object(hardware, "_lemond_get", return_value=info), \
+             mock.patch.object(hardware, "_nvidia_gpus_smi") as smi:
+            gpus = hardware._collect_gpus()
+        self.assertAlmostEqual(gpus[0]["vram_gb"], 24)
+        smi.assert_not_called()
+        self._reset()
 
 
 class SelectBackendTests(unittest.TestCase):

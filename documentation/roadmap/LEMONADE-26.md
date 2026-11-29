@@ -1,8 +1,49 @@
 # Lemonade 2026.46 — engine upgrade and container-backend migration plan
 
-Status: **plan** — nothing here has landed. Not yet a milestone record; when the
-work ships, fold the outcomes back into [`ARCHITECTURE.md`](../ARCHITECTURE.md) (§3.6 model
+Status: **P1 landed** (see below); P2–P4 still plan. When the container work
+ships, fold the outcomes back into [`ARCHITECTURE.md`](../ARCHITECTURE.md) (§3.6 model
 management, §3.4, §8 llama.cpp provenance, §13 decision log).
+
+> **As built (LEMONADE-26 P1, 2026-11):** the flake re-baseline landed first
+> (`b96e72c`: nix-amd-ai → 2026.46.2, lint + unit gates). Every verification
+> item below was then settled empirically against a live lemond 2026.46.2 run
+> on the dev host (store path from the shared flake) and the post-re-lock QEMU
+> artifacts:
+>
+> - **`*_bin` native bridge (item 3, the P1 gate): accepted.** The QEMU
+>   artifacts rebuilt after the re-lock ran the full smoke plus both GPU e2e
+>   variants on 46.2's lemond — plan selection, VRAM residency and chat all
+>   served through our unchanged b10273/b10236 builds. No re-pin.
+> - **`hardware.py` adoption (item 4): landed.** Both vendors now come from
+>   `devices.amd_gpu`/`nvidia_gpu`; the planner budgets on
+>   `virtual_mem_gb` (falling back to `vram_gb` for cards that report only
+>   that); `_amd_gpus_llama_cli()`/`_amd_gpus_vulkaninfo()` and their name
+>   de-dupe are deleted. 46.2's nvidia entries carry no memory size, so
+>   nvidia-smi fills capacity by index (unit-pinned). Also fixed a latent
+>   `LEMOND_ENV_FILE` path bug (`/var/lib/lemonseed/lemond.env` → the real
+>   `stateDir = /var/lib/lemonseed/lemonade`, matching lemond.nix and stub.py).
+> - **`/v1/models` break (item 5): no exposure.** No CP consumer reads
+>   `image_defaults`/`audio_defaults`; our readers (`downloaded`, `/files`
+>   sizes, the gc-test passthrough) are all served unchanged by 46.2.
+>   `server_models.json` now carries `recipe_options` (22 entries) — that only
+>   matters for P2's build-time catalog refresh.
+> - **SDK pin: current.** `lemonade-python-sdk` 1.0.10 is still the latest
+>   release on PyPI (re-verified); no refresh needed.
+> - **`LEMONADE_DEFAULTS_PATH` honored (item 2 ✓)** — verified live: lemond
+>   bound the port from the defaults file. `withWebApp=false` → `/app` is 404
+>   (item 4 ✓). Telemetry: upstream's own default is disabled; now also pinned
+>   explicitly in our defaults file. `LEMONADE_ADMIN_API_KEY` accepted alongside
+>   `LEMONADE_API_KEY`; both keys authenticate, no key → 401 — the appliance
+>   now generates and backfills it (`lemond.nix` init).
+> - **`no_fetch_executables` (item 1): semantics observed, pull interaction
+>   still open.** The flag echoes into system-info and manifests as every
+>   installable backend reporting `state=unsupported`,
+>   `"Automatic backend install is disabled."` Whether it also blocks the P3
+>   container-image pull needs a docker-engine host — defer that explicit test
+>   to LEMONADE-26 P3 bring-up, where it is load-bearing.
+> - **Still open from P1 acceptance:** a `make test-qemu` re-run against the
+>   CP changes above (artifacts pre-date them) and the Strix Halo BM-2
+>   end-to-end pass.
 
 | | |
 |---|---|

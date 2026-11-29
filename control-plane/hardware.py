@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import threading
@@ -16,11 +15,12 @@ HARDWARE_CACHE = Path("/run/appliance/hardware.json")
 MODELS_DIR = Path("/var/lib/lemonseed/models")
 
 # GPU inventory is static for the lifetime of a boot — GPUs cannot appear or
-# disappear without a reboot. We therefore probe the expensive external tools
-# (nvidia-smi, llama-cli, vulkaninfo) exactly once per boot and serve every
-# later collect_hardware() call from the cache. Without this, the portal's
-# 5s /api/status poll + settings page reload would re-run nvidia-smi on an AMD
-# box (where it fails and spams the console) on every poll.
+# disappear without a reboot. We therefore probe lemond's /v1/system-info (and
+# nvidia-smi for NVIDIA capacity, which 46.2's devices schema does not carry)
+# exactly once per boot and serve every later collect_hardware() call from the
+# cache. Without this, the portal's 5s /api/status poll + settings page reload
+# would re-run nvidia-smi on an AMD box (where it fails and spams the console)
+# on every poll.
 _GPU_LOCK = threading.Lock()
 _GPU_CACHE: list[dict[str, Any]] = []
 _GPU_COLLECTED = False
@@ -107,6 +107,9 @@ def _mem_total_gb() -> float:
 
 
 def _nvidia_gpus_smi() -> list[dict[str, Any]]:
+    """NVIDIA capacity fallback: 46.2's devices.nvidia_gpu carries no memory
+    size, so nvidia-smi fills the planner budget (and serves as the whole GPU
+    inventory when lemond is unreachable)."""
     try:
         out = subprocess.check_output(
             [
@@ -142,143 +145,42 @@ def _nvidia_gpus_smi() -> list[dict[str, Any]]:
     return gpus
 
 
-def _amd_gpus_llama_cli() -> list[dict[str, Any]]:
-    """Enumerate Vulkan GPU devices via `llama-cli --list-devices`.
-
-    Unlike vulkaninfo, this reports the real device memory size (GTT on AMD
-    APUs, VRAM on dGPUs). Uses the Vulkan llama-cpp binary shipped with the
-    lemond backends. Returns [] when the binary is absent or finds no device.
-    """
-    cli = Path("/etc/lemonseed/lemond-backends/llamacpp-vulkan-cli")
-    if not cli.exists():
-        return []
-    try:
-        out = subprocess.check_output(
-            [str(cli), "--list-devices"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=15,
-        )
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return []
-    gpus: list[dict[str, Any]] = []
-    for line in out.splitlines():
-        # Format: "Vulkan0: AMD Radeon 8060S Graphics (RADV STRIX_HALO) (56210 MiB, 50007 MiB free)"
-        s = line.strip()
-        if not s.startswith("Vulkan"):
-            continue
-        # Extract name (between first ": " and last " (") and total MiB (first parenthesized number).
-        if ": " not in s or " (" not in s:
-            continue
-        rest = s.partition(": ")[2]
-        name = rest.rsplit(" (", 1)[0]
-        # Find the first parenthesized group containing "MiB".
-        m = re.search(r"\((\d+)\s+MiB", rest)
-        if not m:
-            continue
-        total_mib = float(m.group(1))
-        gpus.append(
-            {
-                "index": len(gpus),
-                "name": name,
-                "vram_gb": round(total_mib / 1024.0, 2),
-                "driver_version": "",
-                "vendor": "amd",
-                "available": True,
-                "device_type": "",
-            }
-        )
-    return gpus
-
-
-def _amd_gpus_vulkaninfo() -> list[dict[str, Any]]:
-    """Enumerate AMD (and other) Vulkan GPU devices via `vulkaninfo`.
-
-    Used when lemond's system-info has no AMD field (Lemonade 11.5 reports
-    NVIDIA-only). Returns [] when the tool is absent or finds no GPU device.
-    VRAM is not exposed by vulkaninfo, so it is reported as 0; the planner
-    treats that as "present but size unknown" (see plan_model).
-
-    Filters out CPU-type devices (e.g. llvmpipe software renderer) — only
-    INTEGRATED_GPU and DISCRETE_GPU are real GPUs.
-    """
-    try:
-        out = subprocess.check_output(
-            ["vulkaninfo", "--summary"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-        )
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return []
-    gpus: list[dict[str, Any]] = []
-    current: Optional[dict[str, Any]] = None
-    for line in out.splitlines():
-        s = line.strip()
-        # vulkaninfo --summary uses "GPU0:", "GPU1:", … as device headers.
-        # Each header starts a new device; properties follow as "key = value".
-        if s.startswith("GPU") and s.endswith(":"):
-            if current is not None:
-                _maybe_append_gpu(gpus, current)
-            current = {
-                "index": len(gpus),
-                "name": "",
-                "vram_gb": 0,
-                "driver_version": "",
-                "vendor": "amd",
-                "available": True,
-                "device_type": "",
-            }
-            continue
-        if current is None or "=" not in s:
-            continue
-        key, _, value = s.partition("=")
-        key = key.strip()
-        value = value.strip()
-        if key == "deviceName":
-            current["name"] = value
-        elif key == "deviceType":
-            current["device_type"] = value
-    # Finalize the last device.
-    if current is not None:
-        _maybe_append_gpu(gpus, current)
-    # Re-index after filtering (indices may have gaps).
-    for i, gpu in enumerate(gpus):
-        gpu["index"] = i
-    return gpus
-
-
-def _maybe_append_gpu(gpus: list[dict[str, Any]], gpu: dict[str, Any]) -> None:
-    """Append a vulkaninfo device only if it is a real GPU (not CPU/llvmpipe)."""
-    dtype = gpu.get("device_type", "")
-    # PHYSICAL_DEVICE_TYPE_CPU is the software renderer (llvmpipe) — not a GPU.
-    # PHYSICAL_DEVICE_TYPE_VIRTUAL can be a real GPU in some configurations.
-    if dtype == "PHYSICAL_DEVICE_TYPE_CPU":
-        return
-    gpus.append(gpu)
-
-
 def _gpus_from_system_info(info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalize 46.2's devices schema into the planner's GPU list.
+
+    `amd_gpu` entries carry two memory numbers: `vram_gb` (the dedicated
+    carve, tiny on APUs) and `virtual_mem_gb` (GTT / shared-memory budget).
+    The planner must budget against virtual_mem_gb — that is what a model can
+    actually residency-fit into. NVIDIA entries in 46.2 carry no capacity at
+    all; nvidia-smi fills it in _collect_gpus.
+    """
     devices = info.get("devices") or {}
-    nvidia = devices.get("nvidia_gpu") or []
     out: list[dict[str, Any]] = []
-    if isinstance(nvidia, list):
-        for gpu in nvidia:
+    for vendor, key in (("amd", "amd_gpu"), ("nvidia", "nvidia_gpu")):
+        entries = devices.get(key) or []
+        if not isinstance(entries, list):
+            continue
+        for gpu in entries:
             if not isinstance(gpu, dict):
                 continue
-            # Skip unavailable GPUs (e.g. lemond reports a placeholder entry
-            # with available=false when no NVIDIA GPU is present).
+            # Skip placeholder entries (lemond reports one with
+            # available=false when the vendor's GPU is absent).
             if not gpu.get("available", True):
                 continue
+            if vendor == "amd":
+                budget = float(gpu.get("virtual_mem_gb") or 0) or float(gpu.get("vram_gb") or 0)
+            else:
+                budget = float(gpu.get("vram_gb") or 0)
             out.append(
                 {
-                    "index": int(gpu.get("index") or 0),
-                    "name": str(gpu.get("name") or "NVIDIA GPU"),
-                    "vram_gb": float(gpu.get("vram_gb") or 0),
+                    "index": int(gpu.get("index") or len([g for g in out if g["vendor"] == vendor])),
+                    "name": str(gpu.get("name") or f"{vendor} GPU".upper()),
+                    "vram_gb": round(budget, 2),
                     "driver_version": str(gpu.get("driver_version") or ""),
                     "family": str(gpu.get("family") or ""),
+                    "integrated": bool(gpu.get("integrated", False)),
                     "compute_capability": str(gpu.get("compute_capability") or ""),
-                    "vendor": "nvidia",
+                    "vendor": vendor,
                     "available": True,
                 }
             )
@@ -302,21 +204,24 @@ def _collect_gpus() -> list[dict[str, Any]]:
     with _GPU_LOCK:
         if _GPU_COLLECTED:
             return list(_GPU_CACHE)
-        gpus: list[dict[str, Any]] = []
         system_info = _lemond_get("/v1/system-info", timeout=5.0)
         healthy = isinstance(system_info, dict) and bool(system_info)
         info = system_info if healthy else {}
+        # 46.2 enumerates both vendors in one system-info call — the vendor
+        # lists are disjoint, so no cross-source de-duplication is needed.
         gpus = _gpus_from_system_info(info) or _nvidia_gpus_smi()
-        # lemond 11.5's system-info reports NVIDIA only; add AMD Vulkan devices
-        # so an AMD box is not mistaken for "no GPU". Prefer llama-cli (reports
-        # real GTT/VRAM) over vulkaninfo (no memory size). De-dupe by name
-        # (the same physical GPU may be reported by both nvidia-smi and the
-        # Vulkan probe with different vendor labels).
-        seen = {g.get("name") for g in gpus}
-        for gpu in _amd_gpus_llama_cli() or _amd_gpus_vulkaninfo():
-            if gpu.get("name") not in seen:
-                gpus.append(gpu)
-                seen.add(gpu.get("name"))
+        # Fill NVIDIA capacity lemond does not report (matched by index; both
+        # enumerations list the same cards in the same order).
+        if any(g["vendor"] == "nvidia" and not g.get("vram_gb") for g in gpus):
+            for smi_gpu in _nvidia_gpus_smi():
+                for g in gpus:
+                    if (
+                        g["vendor"] == "nvidia"
+                        and not g.get("vram_gb")
+                        and int(g.get("index") or 0) == smi_gpu["index"]
+                    ):
+                        g["vram_gb"] = smi_gpu["vram_gb"]
+                        g["driver_version"] = g.get("driver_version") or smi_gpu["driver_version"]
         _GPU_CACHE = gpus
         # Only cache a non-empty result. An empty result means the driver may
         # not be ready yet (first boot race); re-probe on the next call.

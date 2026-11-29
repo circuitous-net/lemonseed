@@ -110,6 +110,10 @@ let
     # into a multi-gigabyte download and can fail outright offline; the cache is
     # the product here, so weights are only ever fetched on an admin's choice.
     auto_check_model_updates = false;
+    # Upstream's own default is already disabled; pinning it here documents the
+    # appliance stance and guards against an upstream default flip (the same
+    # reason auto_check_model_updates is pinned above).
+    telemetry.enabled = false;
     llamacpp = {
       backend = lemondBackend;
       prefer_system = false;
@@ -141,10 +145,21 @@ let
         umask 077
         # Finite openssl output — avoid `tr | head` SIGPIPE under pipefail.
         key="$(openssl rand -hex 24)"
-        printf 'LEMONADE_API_KEY=%s\n' "$key" > ${envFile}.tmp
+        admin_key="$(openssl rand -hex 24)"
+        printf 'LEMONADE_API_KEY=%s\nLEMONADE_ADMIN_API_KEY=%s\n' "$key" "$admin_key" > ${envFile}.tmp
         chown root:lemonseed-lemond ${envFile}.tmp
         chmod 0640 ${envFile}.tmp
         mv ${envFile}.tmp ${envFile}
+      fi
+
+      # Fresh installs write both keys above; an updated appliance keeps its
+      # pre-existing envFile, so backfill the admin key when it is missing.
+      if ! grep -q '^LEMONADE_ADMIN_API_KEY=' ${envFile}; then
+        umask 077
+        admin_key="$(openssl rand -hex 24)"
+        printf 'LEMONADE_ADMIN_API_KEY=%s\n' "$admin_key" >> ${envFile}
+        chown root:lemonseed-lemond ${envFile}
+        chmod 0640 ${envFile}
       fi
 
       # Prefer the real lemond cache_dir config; migrate a mistaken nested path

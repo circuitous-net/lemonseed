@@ -342,8 +342,6 @@ class HardwareTests(unittest.TestCase):
 
     @mock.patch("hardware._mem_total_gb", return_value=8.0)
     @mock.patch("hardware._cpu_info", return_value={"name": "test", "cores": 4, "threads": 4})
-    @mock.patch("hardware._amd_gpus_vulkaninfo", return_value=[])
-    @mock.patch("hardware._amd_gpus_llama_cli", return_value=[])
     @mock.patch(
         "hardware._nvidia_gpus_smi",
         return_value=[{"index": 0, "name": "Test GPU", "vram_gb": 16.0, "driver_version": "1", "vendor": "nvidia"}],
@@ -353,8 +351,6 @@ class HardwareTests(unittest.TestCase):
         self,
         lemond_get: mock.Mock,
         smi: mock.Mock,
-        llama_cli: mock.Mock,
-        vulkaninfo: mock.Mock,
         _cpu: mock.Mock,
         _mem: mock.Mock,
     ) -> None:
@@ -364,21 +360,15 @@ class HardwareTests(unittest.TestCase):
         # (A non-empty result is cached; an empty result is re-probed to handle
         # the first-boot race where the GPU driver is not ready yet.)
         self.assertEqual(smi.call_count, 1)
-        self.assertEqual(llama_cli.call_count, 1)
-        self.assertEqual(vulkaninfo.call_count, 1)
 
     @mock.patch("hardware._mem_total_gb", return_value=8.0)
     @mock.patch("hardware._cpu_info", return_value={"name": "test", "cores": 4, "threads": 4})
-    @mock.patch("hardware._amd_gpus_vulkaninfo", return_value=[])
-    @mock.patch("hardware._amd_gpus_llama_cli", return_value=[])
     @mock.patch("hardware._nvidia_gpus_smi", return_value=[])
     @mock.patch("hardware._lemond_get", return_value={})
     def test_gpu_probe_retries_when_empty(
         self,
         lemond_get: mock.Mock,
         smi: mock.Mock,
-        llama_cli: mock.Mock,
-        vulkaninfo: mock.Mock,
         _cpu: mock.Mock,
         _mem: mock.Mock,
     ) -> None:
@@ -391,16 +381,12 @@ class HardwareTests(unittest.TestCase):
 
     @mock.patch("hardware._mem_total_gb", return_value=8.0)
     @mock.patch("hardware._cpu_info", return_value={"name": "test", "cores": 4, "threads": 4})
-    @mock.patch("hardware._amd_gpus_vulkaninfo", return_value=[])
-    @mock.patch("hardware._amd_gpus_llama_cli", return_value=[])
     @mock.patch("hardware._nvidia_gpus_smi", return_value=[])
     @mock.patch("hardware._lemond_get", return_value={})
     def test_refresh_gpus_forces_reprobe(
         self,
         lemond_get: mock.Mock,
         smi: mock.Mock,
-        llama_cli: mock.Mock,
-        vulkaninfo: mock.Mock,
         _cpu: mock.Mock,
         _mem: mock.Mock,
     ) -> None:
