@@ -41,21 +41,27 @@ in
     # vendor 10de = NVIDIA. Without it, boxes with only an AMD GPU load the
     # NVIDIA stack at boot and lemond's probe then loops "NVRM: No NVIDIA
     # GPU found" every second, blowing out the dmesg ring buffer.
-    # (nvidia_uvm is pulled in eagerly by the upstream nixpkgs module; a lone
-    # boot-time error line on AMD-only boxes is acceptable.)
+    # nvidia_uvm MUST be loaded here explicitly (2026-11): the 47.1-era
+    # driver dropped its `softdep post: nvidia-uvm` (modinfo shows only the
+    # ecdh/ecdsa pre-deps), so `modprobe nvidia` no longer brings it in —
+    # and without uvm the first model load fails ggml_cuda_init with a bare
+    # "unknown error" and llama.cpp silently serves on CPU. Loading it here
+    # keeps the hardware-present constraint; devtmpfs creates /dev/nvidia-uvm
+    # when the module registers.
     services.udev.extraRules = ''
       ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="${pkgs.kmod}/bin/modprobe nvidia"
+      ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="${pkgs.kmod}/bin/modprobe nvidia_uvm"
     '';
 
     # Upstream (open driver) loads nvidia_uvm eagerly at boot — headless boxes
     # included — which pulls `nvidia` in on AMD-only machines (kernel taint,
     # "NVRM: No NVIDIA GPU found", and lemond's short probe loop). Our udev
-    # rule below loads `nvidia` only when the hardware is present, and
-    # upstream's `softdep nvidia post: nvidia-uvm` then brings uvm along, so
-    # the eager load only ever hurts. A list option cannot drop one element,
-    # so restate the merged list (storage.nix: dm-mod/btrfs; nginx: tls; NixOS
-    # defaults: the rest) without it — keep this in step when anything new
-    # adds boot.kernelModules.
+    # rule above loads `nvidia` and nvidia_uvm only when the hardware is
+    # present (the driver no longer carries a softdep to bring uvm along —
+    # see the rule), so the eager load only ever hurts. A list option cannot
+    # drop one element, so restate the merged list (storage.nix: dm-mod/btrfs;
+    # nginx: tls; NixOS defaults: the rest) without it — keep this in step
+    # when anything new adds boot.kernelModules.
     boot.kernelModules = lib.mkForce [
       "atkbd"
       "br_netfilter"
