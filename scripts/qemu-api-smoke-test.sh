@@ -2983,12 +2983,19 @@ PY
     # Short chat end-to-end through the household path; then tie it to
     # llama-server by counting lemond's journal inference entries.
     inf_pre="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
-    curl -fsS --max-time 90 -b "${COOKIE_JAR}" \
+    # Capture the status; a bare `curl -f` 401 here reads as an unrelated
+    # auth failure when the real cause is upstream (LiteLLM/OWUI on 47.x).
+    chat_code="$(curl -sS --max-time 90 -b "${COOKIE_JAR}" \
       --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
       "http://${AUTH_HOST}:${HOST_PORT}/api/v1/chat/completions" \
       -H 'Content-Type: application/json' \
       -d '{"model":"Lemonseed AI","messages":[{"role":"user","content":"Reply with just OK"}],"max_tokens":12}' \
-      > /tmp/qemu-gpu-chat.json
+      -o /tmp/qemu-gpu-chat.json \
+      -w '%{http_code}' || echo curl-error)"
+    if [[ "${chat_code}" != "200" ]]; then
+      echo "FAIL: short chat POST returned ${chat_code}: $(head -c 300 /tmp/qemu-gpu-chat.json 2>/dev/null)" >&2
+      exit 1
+    fi
     sleep 5
     inf_post="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
     if [[ "${inf_post:-0}" -le "${inf_pre:-0}" ]]; then

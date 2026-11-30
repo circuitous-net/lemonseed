@@ -126,6 +126,40 @@ let
   # systemd loads EnvironmentFile= *before* ExecStartPre, so a missing file
   # would fail the unit on first boot (empty @var). Create state + key here,
   # then have ExecStart source the key itself.
+  # CUDA warm-up (NVIDIA variant): the driver no longer carries
+  # `softdep post: nvidia-uvm`, so on a fresh boot uvm and /dev/nvidia-uvm can
+  # be missing even though `nvidia` itself loaded — and the first model load
+  # then fails ggml_cuda_init with a bare "unknown error" while llama.cpp
+  # silently serves on CPU (Lemonade 2026.47.1, reproduced deterministically).
+  # Make sure both are in place before lemond accepts loads; fail loudly
+  # rather than degrade.
+  cudaWarmup = pkgs.writeShellApplication {
+    name = "lemonseed-lemond-cuda-warmup";
+    runtimeInputs = with pkgs; [
+      coreutils
+      gnugrep
+      kmod
+    ];
+    text = ''
+      set -euo pipefail
+      [[ -x /etc/lemonseed/lemond-backends/llamacpp-cuda ]] || exit 0
+      modprobe nvidia_uvm 2>/dev/null || true
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        [[ -e /dev/nvidia-uvm ]] && exit 0
+        sleep 2
+        modprobe nvidia_uvm 2>/dev/null || true
+      done
+      # devtmpfs lost the race against module registration — create the node.
+      major=$(grep -w nvidia-uvm /proc/devices | head -1 | cut -d ' ' -f1)
+      if [[ -n "$major" ]]; then
+        mknod -m 666 /dev/nvidia-uvm c "$major" 0
+        exit 0
+      fi
+      echo "cuda warm-up: nvidia_uvm loaded but no /dev/nvidia-uvm after retries" >&2
+      exit 1
+    '';
+  };
+
   init = pkgs.writeShellApplication {
     name = "lemonseed-lemond-init";
     runtimeInputs = with pkgs; [
@@ -358,7 +392,9 @@ in
           "TMPDIR=${tmpDir}"
         ];
         # '+' runs as root so we can create dirs/key, then drop privileges for start.
-        ExecStartPre = "+${init}/bin/lemonseed-lemond-init";
+        ExecStartPre = [
+          "+${init}/bin/lemonseed-lemond-init"
+        ] ++ lib.optionals enableCuda [ "+${cudaWarmup}/bin/lemonseed-lemond-cuda-warmup" ];
         ExecStart = "${start}/bin/lemonseed-lemond";
         Restart = "on-failure";
         RestartSec = "3s";

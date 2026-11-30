@@ -49,8 +49,7 @@ in
     # keeps the hardware-present constraint; devtmpfs creates /dev/nvidia-uvm
     # when the module registers.
     services.udev.extraRules = ''
-      ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="${pkgs.kmod}/bin/modprobe nvidia"
-      ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="${pkgs.kmod}/bin/modprobe nvidia_uvm"
+      ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="/bin/sh -c '${pkgs.kmod}/bin/modprobe nvidia; ${pkgs.kmod}/bin/modprobe nvidia_uvm'"
     '';
 
     # Upstream (open driver) loads nvidia_uvm eagerly at boot — headless boxes
