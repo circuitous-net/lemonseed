@@ -25,6 +25,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Optional
 
 DEFAULT_FAIL_LIMIT = 4          # consecutive failing ticks before unhealthy
@@ -163,6 +164,69 @@ def probe_lemond(timeout: float = DEFAULT_TIMEOUT_SEC) -> tuple[bool, str]:
     if isinstance(payload, dict) and payload.get("status") == "ok":
         return True, ""
     return False, f"/v1/health body: {detail[:120]}"
+
+
+def _node_exists(path: str) -> bool:
+    return Path(path).exists()
+
+
+def _amdgpu_vram_accounting_readable() -> bool:
+    """True when an amdgpu card exposes its VRAM accounting (driver up)."""
+    for card in Path("/sys/class/drm").glob("card*"):
+        vendor_file = card / "device" / "vendor"
+        try:
+            if vendor_file.read_text(encoding="utf-8").strip() == "0x1002":
+                if (card / "device" / "mem_info_vram_used").exists():
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def probe_gpu_readiness(
+    gpus: Optional[list[dict[str, Any]]] = None,
+    timeout: float = DEFAULT_TIMEOUT_SEC,
+) -> tuple[bool, str]:
+    """Dependency probe for the model-load path: is the detected dGPU's
+    driver stack actually up? Vendor list comes from the hardware inventory —
+    never hardcoded — so the check follows the machine as hardware changes.
+
+    A box without a discrete GPU (CPU-only inference) is vacuously ready:
+    there is no dependency to wait for.
+    """
+    vendors = {
+        str(g.get("vendor", "")).lower()
+        for g in (gpus or [])
+        if isinstance(g, dict)
+    }
+    vendors &= {"nvidia", "amd"}
+    if not vendors:
+        return True, "no dGPU detected"
+
+    problems: list[str] = []
+    if "nvidia" in vendors:
+        # The uvm node is what a model load needs and what the 47.x driver
+        # no longer creates eagerly (softdep dropped) — its absence is the
+        # silent-CPU-fallback signature even when nvidia0 is up.
+        for node in ("/dev/nvidia0", "/dev/nvidiactl", "/dev/nvidia-uvm"):
+            if not _node_exists(node):
+                problems.append(f"{node} missing")
+        try:
+            subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+            )
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            problems.append(f"nvidia-smi failed: {exc}")
+    if "amd" in vendors:
+        if not _amdgpu_vram_accounting_readable():
+            problems.append("no amdgpu card with readable VRAM accounting")
+
+    if problems:
+        return False, "; ".join(problems)
+    return True, ", ".join(sorted(vendors)) + " ready"
 
 
 # --- tracker -----------------------------------------------------------------

@@ -410,6 +410,12 @@ class ChatReadyTests(unittest.TestCase):
             mock.patch.object(chat_ready, "CHAT_READY_FILE", self.chat_file),
             mock.patch.object(chat_ready, "SETUP_COMPLETE_FILE", self.setup_file),
             mock.patch.object(chat_ready, "MODELS_DIR", self.models_dir),
+            # GPU dependency probe: the dev host's real /dev/nvidia* state
+            # (the test card is usually vfio-bound) must not decide whether
+            # prepare tests wait; individual tests override via
+            # chat_ready.probe_gpu_readiness.
+            mock.patch.object(chat_ready, "probe_gpu_readiness",
+                              return_value=(True, "gpu ready (test)")),
             # No unit test may reach lemond over HTTP. Every lemond call in
             # chat_ready bails out when there is no API key, which also makes
             # the cache check answer "not on disk" so existing tests keep
@@ -662,6 +668,30 @@ class ChatReadyTests(unittest.TestCase):
         self.assertEqual(set(run_phases), {"load"})
         self.assertEqual(chat_ready._prepare_phase, "")
 
+    def test_wait_for_gpu_dependencies_publishes_progress_then_ready(self) -> None:
+        probes = iter([(False, "/dev/nvidia-uvm missing"), (True, "nvidia ready")])
+        payloads: list[dict] = []
+        with mock.patch.object(chat_ready, "probe_gpu_readiness",
+                               side_effect=lambda gpus: next(probes)), \
+             mock.patch.object(chat_ready, "time") as fake_time, \
+             mock.patch.object(chat_ready, "write_chat_ready",
+                               side_effect=lambda p: payloads.append(dict(p))):
+            fake_time.monotonic.side_effect = [0, 1]  # within budget on both polls
+            ok = chat_ready._wait_for_gpu_dependencies({"gpus": [{"vendor": "nvidia"}]})
+        self.assertTrue(ok)
+        self.assertEqual(len(payloads), 1)  # one pending poll published progress
+        self.assertIn("GPU", str(payloads[0]["message"]))
+
+    def test_wait_for_gpu_dependencies_times_out_as_not_ready(self) -> None:
+        with mock.patch.object(chat_ready, "probe_gpu_readiness",
+                               side_effect=lambda gpus: (False, "uvm missing")), \
+             mock.patch.object(chat_ready, "time") as fake_time, \
+             mock.patch.object(chat_ready, "_GPU_DEPENDENCY_POLL_SEC", 0), \
+             mock.patch.object(chat_ready, "write_chat_ready"):
+            fake_time.monotonic.side_effect = iter(range(0, 100000, 10))  # budget exhausts
+            ok = chat_ready._wait_for_gpu_dependencies({"gpus": [{"vendor": "nvidia"}]})
+        self.assertFalse(ok)
+
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
@@ -670,7 +700,7 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
-    def test_prepare_pulls_and_loads_with_pin(
+    def test_prepare_pulls_and_loads_without_pinning(
         self,
         _persist: mock.Mock,
         collect: mock.Mock,
@@ -704,6 +734,10 @@ class ChatReadyTests(unittest.TestCase):
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
         self.assertTrue(any(c[:2] == ["load", model_id] for c in run_calls))
+        # Loads are unpinned: lemond restores pinned models at boot before the
+        # GPU stack settles (47.x), which pins a CPU-fallback instance into the
+        # slot. The CP re-issues loads once GPU dependencies are green instead.
+        self.assertFalse(any("--pinned" in c for c in run_calls))
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
@@ -1227,6 +1261,10 @@ class ChatReadyTests(unittest.TestCase):
             result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
         self.assertTrue(any(c[:2] == ["load", model_id] for c in run_calls))
+        # Loads are unpinned: lemond restores pinned models at boot before the
+        # GPU stack settles (47.x), which pins a CPU-fallback instance into the
+        # slot. The CP re-issues loads once GPU dependencies are green instead.
+        self.assertFalse(any("--pinned" in c for c in run_calls))
 
     def test_chat_snapshot_shows_rebooting_when_marker_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

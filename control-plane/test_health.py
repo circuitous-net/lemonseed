@@ -275,5 +275,64 @@ class TrackerTests(unittest.TestCase):
         self.assertLessEqual(len(t.snapshot()["last_error"] or ""), 500)
 
 
+class GpuReadinessTests(unittest.TestCase):
+    """probe_gpu_readiness: vendor list derives from hardware inventory, and
+    a missing uvm node is the load-blocking failure (the 47.x silent-CPU
+    fallback signature)."""
+
+    def test_no_dgpu_is_vacuously_ready(self) -> None:
+        ok, detail = health.probe_gpu_readiness([])
+        self.assertTrue(ok)
+        self.assertIn("no dGPU", detail)
+
+    def test_nvidia_requires_uvm_node(self) -> None:
+        gpus = [{"vendor": "nvidia", "name": "GTX 1660 SUPER"}]
+        node_stub = mock.patch.object(health, "_node_exists",
+                                      side_effect=lambda p: not p.endswith("uvm"))
+        smi_stub = mock.patch.object(health.subprocess, "check_output",
+                                     return_value=b"595.71.05")
+        with node_stub, smi_stub:
+            ok, detail = health.probe_gpu_readiness(gpus)
+        self.assertFalse(ok)
+        self.assertIn("/dev/nvidia-uvm missing", detail)
+
+    def test_nvidia_ready_when_nodes_and_smi_pass(self) -> None:
+        gpus = [{"vendor": "nvidia", "name": "GTX 1660 SUPER"}]
+        with mock.patch.object(health, "_node_exists", return_value=True), \
+             mock.patch.object(health.subprocess, "check_output",
+                               return_value=b"595.71.05"):
+            ok, _detail = health.probe_gpu_readiness(gpus)
+        self.assertTrue(ok)
+
+    def test_amd_requires_vram_accounting(self) -> None:
+        gpus = [{"vendor": "amd", "name": "Radeon RX 7600"}]
+        with mock.patch.object(health, "_amdgpu_vram_accounting_readable",
+                               return_value=False):
+            ok, _detail = health.probe_gpu_readiness(gpus)
+        self.assertFalse(ok)
+
+    def test_amd_ready_with_sysfs(self) -> None:
+        gpus = [{"vendor": "amd", "name": "Radeon RX 7600"}]
+        with mock.patch.object(health, "_amdgpu_vram_accounting_readable",
+                               return_value=True):
+            ok, _ = health.probe_gpu_readiness(gpus)
+        self.assertTrue(ok)
+
+    def test_both_vendors_both_must_pass(self) -> None:
+        gpus = [{"vendor": "nvidia"}, {"vendor": "amd"}]
+        with mock.patch.object(health, "_node_exists", return_value=True), \
+             mock.patch.object(health.subprocess, "check_output",
+                               return_value=b"595.71.05"), \
+             mock.patch.object(health, "_amdgpu_vram_accounting_readable",
+                               return_value=False):
+            ok, detail = health.probe_gpu_readiness(gpus)
+        self.assertFalse(ok)
+        self.assertIn("amdgpu", detail)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
 if __name__ == "__main__":
     unittest.main()

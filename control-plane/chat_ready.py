@@ -22,8 +22,15 @@ from hardware import (
     lemonade_api_key,
     persist_hardware,
 )
+from health import probe_gpu_readiness
 from lemond_client import get_client
 from model_store import ensure_model_space
+
+# How long one prepare pass waits inside the thread for GPU dependencies
+# (driver stack + uvm/node state) before handing control back to the poll
+# loop, which re-drives prepare on the next portal tick.
+_GPU_DEPENDENCY_WAIT_SEC = 120
+_GPU_DEPENDENCY_POLL_SEC = 5
 
 CHAT_READY_FILE = Path("/var/lib/lemonseed/chat-ready.json")
 SETUP_COMPLETE_FILE = Path("/etc/appliance-setup-complete")
@@ -492,13 +499,52 @@ def _model_is_downloaded(model_id: str) -> bool:
     return isinstance(payload, dict) and bool(payload.get("downloaded"))
 
 
-def _unload_other_models(model_id: str, health: Optional[dict[str, Any]] = None) -> None:
+def _wait_for_gpu_dependencies(hardware: dict[str, Any]) -> bool:
+    """True when the detected dGPU's driver stack is ready for loads.
+
+    Bounded wait inside this prepare pass (progress published each poll);
+    on timeout returns False and hands control back — the next
+    ensure_chat_worker tick (every portal poll) re-drives prepare, so the
+    household sees 'Waiting for the GPU…' until dependencies go green,
+    never a silent CPU fallback.
+    """
+    budget = time.monotonic() + _GPU_DEPENDENCY_WAIT_SEC
+    detail = ""
+    while True:
+        ok, detail = probe_gpu_readiness(hardware.get("gpus"))
+        if ok:
+            return True
+        if time.monotonic() >= budget:
+            break
+        write_chat_ready(
+            _progress_payload(
+                state="preparing",
+                progress=70,
+                message=f"Waiting for the GPU to become ready… ({detail})",
+                workflow="Preparing local chat",
+                task="GPU driver initialization",
+                model_id=None,
+                display=None,
+                reason=None,
+                error=None,
+                plan=None,
+                href=_hardware_ref(hardware),
+            )
+        )
+        time.sleep(_GPU_DEPENDENCY_POLL_SEC)
+    print(f"chat-ready: GPU dependencies still pending after wait: {detail}", flush=True)
+    return False
+
+
+def _unload_other_models(
+    model_id: str, health_snapshot: Optional[dict[str, Any]] = None
+) -> None:
     """Unload any resident models other than `model_id`.
 
     lemond refuses to load a new pinned model while another pinned model is
     resident, so an intentional model switch must evict the old one first.
     """
-    for name in sorted(_loaded_model_names(health)):
+    for name in sorted(_loaded_model_names(health_snapshot)):
         if name == model_id:
             continue
         result = _run_lemonade(["unload", name], timeout=300)
@@ -813,13 +859,26 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                     href=href,
                 )
             )
+            # Dependencies before load: the GPU driver stack must be up, or
+            # llama.cpp silently serves on CPU (the exact regression the e2e's
+            # VRAM-residency gate exists to catch). Vendor list is derived from
+            # detected hardware — it follows the machine as hardware changes.
+            # Wait here (bounded); if still pending, hand control back and let
+            # the next ensure_chat_worker tick re-drive this pass.
+            if not _wait_for_gpu_dependencies(hardware):
+                return read_chat_ready()
             # A model switch must evict the previously loaded (pinned) model
             # first — lemond refuses a new pinned load while one is resident.
             _prepare_phase = "load"
             _unload_other_models(model_id)
 
             load_backend = select_backend(hardware)
-            load_cmd = ["load", model_id, "--llamacpp", load_backend, "--pinned"]
+            # Not pinned: lemond restores pinned models at startup, which
+            # races driver bring-up on 47.x and can pin a CPU-fallback
+            # instance into the llm slot. The CP re-issues the load once GPU
+            # dependencies are green (probe above), so restore-at-boot buys
+            # nothing and costs a silent fallback.
+            load_cmd = ["load", model_id, "--llamacpp", load_backend]
             # lemond defaults every llama.cpp load to its own 4096-token
             # serving context, which makes even a small model's chat clip on
             # the first long message. A catalog entry may size the context
