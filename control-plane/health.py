@@ -175,9 +175,10 @@ def _amdgpu_vram_accounting_readable() -> bool:
     for card in Path("/sys/class/drm").glob("card*"):
         vendor_file = card / "device" / "vendor"
         try:
-            if vendor_file.read_text(encoding="utf-8").strip() == "0x1002":
-                if (card / "device" / "mem_info_vram_used").exists():
-                    return True
+            # Combined form satisfies SIM102; short-circuit order kept.
+            if (vendor_file.read_text(encoding="utf-8").strip() == "0x1002"
+                    and (card / "device" / "mem_info_vram_used").exists()):
+                return True
         except OSError:
             continue
     return False
@@ -220,9 +221,8 @@ def probe_gpu_readiness(
             )
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             problems.append(f"nvidia-smi failed: {exc}")
-    if "amd" in vendors:
-        if not _amdgpu_vram_accounting_readable():
-            problems.append("no amdgpu card with readable VRAM accounting")
+    if "amd" in vendors and not _amdgpu_vram_accounting_readable():
+        problems.append("no amdgpu card with readable VRAM accounting")
 
     if problems:
         return False, "; ".join(problems)
