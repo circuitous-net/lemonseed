@@ -49,7 +49,13 @@ in
     # keeps the hardware-present constraint; devtmpfs creates /dev/nvidia-uvm
     # when the module registers.
     services.udev.extraRules = ''
-      ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="/bin/sh -c '${pkgs.kmod}/bin/modprobe nvidia; ${pkgs.kmod}/bin/modprobe nvidia_uvm'"
+      # Two direct-binary RUN+ entries, executed in order per event. Do NOT
+      # wrap in `sh -c '...'`: this appliance's udev does not execute
+      # shell-form RUN+ (verified 2026-11-30 — the serialized form left
+      # nouveau bound to the passthrough card; direct modprobe entries load
+      # it). uvm coverage rides on lemond's CUDA warm-up ExecStartPre.
+      ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="${pkgs.kmod}/bin/modprobe nvidia"
+      ACTION=="add", SUBSYSTEM=="pci", ENV{MODALIAS}=="pci:v000010ded*bc03sc*i*", RUN+="${pkgs.kmod}/bin/modprobe nvidia_uvm"
     '';
 
     # Upstream (open driver) loads nvidia_uvm eagerly at boot — headless boxes
