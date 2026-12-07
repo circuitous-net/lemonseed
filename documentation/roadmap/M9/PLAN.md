@@ -450,6 +450,16 @@ the pinned release, so bumping the pin and refreshing the catalog land together.
   milestone's budget, it moves to M10 with the design note landing in
   `LEMONADE-26.md` — P5.1 and P5.2 do not depend on it, and neither does P6.
 
+> **Diffusion-readiness (noted 2026-12-07):** lemond 47.x also ships an `sd-cpp`
+> recipe (image generation, OpenAI-shaped `/v1/images/generations`, a separate
+> image slot in health beside the LLM slot). The P5.2 runtime-discovery work is
+> **modality-agnostic**: filter config can carry diffusion families from day one,
+> and the picker/size-ranking machinery is shared — so P5.2 gains no scope, but
+> nothing it builds may assume text-only models. Exposing native diffusion itself
+> is **M10** (BACKLOG "Native diffusion"; design doc [`../M10/DIFFUSION.md`](../M10/DIFFUSION.md))
+> and must not be folded into P5.x — the sd-cpp backend needs packaging work under
+> `no_fetch_executables = true` that does not belong in this milestone.
+
 ### Tests
 
 - Unit: system-info parsing (AMD devices + backend states, no double counting
