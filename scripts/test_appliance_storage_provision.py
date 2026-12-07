@@ -134,7 +134,12 @@ class ProvisionerTests(unittest.TestCase):
             "pvs": 'log_call "pvs $*"\nexit 1\n',  # no PV yet: fresh provision
             "vgs": 'log_call "vgs $*"\nexit 1\n',
             "lvs": 'log_call "lvs $*"\nexit 1\n',
-            "blkid": "exit 1\n",
+            "blkid": (
+                'case $(scenario) in\n'
+                '  wrapper-misreport) echo crypto_LUKS ;;\n'
+                '  *) exit 1 ;;\n'
+                'esac'
+            ),
             "btrfs": 'log_call "btrfs $*"\n',
             "mkfs.btrfs": 'log_call "mkfs.btrfs $*"\n',
             "udevadm": "",
@@ -250,6 +255,17 @@ class ProvisionerTests(unittest.TestCase):
         # The token path never prompts, and the mapper becomes the PV.
         self.assertFalse(self._contains_call("systemd-ask-password"))
         self.assertTrue(self._contains_call("pvcreate -ff -y /dev/mapper/user-data-luks"))
+
+    def test_isluks_false_with_a_luks_signature_refuses_to_reprovision(self) -> None:
+        # BM round-6 data-loss bug: a cryptsetup wrapper missing from the
+        # initrd made every `cryptsetup isLuks` exit 127 on an encrypted
+        # volume, so the provisioner took the "blank plain volume" branch and
+        # pvcreate -ff destroyed the user's data. The signature guard must
+        # turn this class into a loud refusal — never a reformat.
+        out = self._run("wrapper-misreport")
+        self.assertIn("refusing to re-provision", out, out)
+        self.assertIn("crypto_LUKS", out, out)
+        self.assertFalse(self._contains_call("pvcreate"), out)
 
     def test_a_failing_passphrase_bumps_the_esp_counter_and_reboots(self) -> None:
         out = self._run("luks-wrong-password", passphrase="wrong")

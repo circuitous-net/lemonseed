@@ -65,6 +65,9 @@ LEMOND_BASE = "http://host.docker.internal/_lemonseed/lemond/v1"
 
 SUPERVISE_INTERVAL_SEC = 15
 LITELLM_GRACE_SEC = 90
+# How long a start/restart may block the supervisor thread waiting for the
+# proxy port to open. Tests shrink this to keep the suite fast.
+START_WAIT_SEC = 45.0
 PULL_TIMEOUT_SEC_LITELLM = 900
 
 # Deep-probe accounting (M9 P4): readiness is the health contract for the
@@ -154,13 +157,25 @@ def render_config(
     ]
     if filtered_enabled:
         lines += _entity_block(model_id, guarded=True)
+        # pre_call only: post_call BLOCK raises HTTPException mid-stream,
+        # which LiteLLM cannot convert once response bytes are on the wire —
+        # the client sees a truncated TransferEncodingError instead of an
+        # error (BM round-6: litellm "Caught handled exception, but response
+        # already started"). Upstream MASK is a no-op for conditional
+        # categories like harmful_child_safety, so until upstream supports
+        # clean mid-stream blocking there is no safe output-side mode.
+        # Harmful prompts are still refused before generation.
+        #
+        # No default_on: the guardrail applies ONLY to the filtered entity,
+        # which OWUI's per-user model grants route flagged users onto. The
+        # unfiltered entity — everyone's default, admin included — must never
+        # run it (D33: per-user visibility through OWUI model configuration).
         lines += [
             "guardrails:",
             f"  - guardrail_name: {GUARDRAIL_NAME}",
             "    litellm_params:",
             f"      guardrail: {GUARDRAIL_ID}",
-            "      mode: [pre_call, post_call]",
-            "      default_on: true",
+            "      mode: [pre_call]",
             "      categories:",
             "        - category: harmful_child_safety",
             "          action: BLOCK",
@@ -287,6 +302,21 @@ def _port_open(timeout: float = 2.0) -> bool:
         return False
 
 
+def _wait_port_open(timeout: Optional[float] = None) -> bool:
+    """Block until the proxy accepts connections (or `timeout` elapses).
+
+    Consumers — OWUI's litellm connection above all — fire within seconds of
+    a config change; returning from the supervise tick before the port is
+    open leaves them a window where the model registry reads empty.
+    """
+    deadline = time.monotonic() + (START_WAIT_SEC if timeout is None else timeout)
+    while time.monotonic() < deadline:
+        if _port_open(timeout=2.0):
+            return True
+        time.sleep(1.0)
+    return False
+
+
 def _start_litellm() -> None:
     state = _state[LITELLM_CONTAINER]
     if not _ensure_lemon_network():
@@ -315,6 +345,14 @@ def _start_litellm() -> None:
     state.pop("error", None)
     _set_applied_hash(config_fingerprint())
     _litellm_health.mark_starting()
+    # "started" must mean serving: a config change (module install/remove,
+    # model switch) recreates this container, and an OWUI chat racing the
+    # boot window sees an empty model registry ("Model not found").
+    if not _wait_port_open():
+        state["state"] = "unhealthy"
+        state["error"] = "proxy port did not open after start"
+        return
+    state["state"] = "ready"
     print("litellm supervise: proxy container started", flush=True)
 
 
@@ -369,8 +407,18 @@ def supervise_litellm_once() -> None:
                 state["error"] = f"cannot write config: {exc}"
                 return
         if _container_exists() and applied_hash() != current_hash:
-            print("litellm supervise: config changed; recreating", flush=True)
-            _docker(["rm", "-f", LITELLM_CONTAINER], timeout=60)
+            # Config is bind-mounted, so a `restart` picks it up — and unlike
+            # rm+run it keeps the container's IP. Recreating here churned
+            # lemonseed-litellm's address on every module install/remove, and
+            # an OWUI chat inside that window hit connection-refused against
+            # the dead address ("Model not found" via an empty registry).
+            print("litellm supervise: config changed; restarting", flush=True)
+            if _docker(["restart", LITELLM_CONTAINER], timeout=120).returncode != 0:
+                _docker(["rm", "-f", LITELLM_CONTAINER], timeout=60)
+            else:
+                # Mark applied or the next tick sees a hash mismatch and
+                # restarts again — a loop that starves MCP tool discovery.
+                _set_applied_hash(current_hash)
 
         running = _container_running()
         if running and _port_open():

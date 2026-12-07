@@ -123,8 +123,7 @@ Rules:
 >   - guardrail_name: lemonseed-harmful-child-safety
 >     litellm_params:
 >       guardrail: litellm_content_filter
->       mode: [pre_call, post_call]
->       default_on: true
+>       mode: [pre_call]
 >       categories:
 >         - category: harmful_child_safety
 >           action: BLOCK
@@ -133,6 +132,13 @@ Rules:
 > general_settings:
 >   master_key: <CP-generated>
 > ```
+>
+> **Round-6 update (as shipped):** `mode` is `[pre_call]` only and
+> `default_on` is gone. The post_call hook cannot block mid-stream on a
+> started response — LiteLLM logs "Caught handled exception, but response
+> already started" and the client sees a truncated transfer
+> (`TransferEncodingError`) — so output-side filtering waited for upstream
+> support while prompt-side blocking stays enforced pre-generation.
 >
 > Note the failure mode that justifies the probe test below: v2 guardrail init
 > **skips** an invalid guardrail with an error log instead of failing the boot —

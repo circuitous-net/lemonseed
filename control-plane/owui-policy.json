@@ -269,6 +269,7 @@
       "own_ids": ["Lemonseed AI", "Lemonseed AI with Content Filters"],
       "reserved_name_regex": "^Lemonseed.*$",
       "ensure_public": true,
+      "child_routing": true,
       "definitions": {
         "Lemonseed AI": {
           "id": "Lemonseed AI",

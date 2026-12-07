@@ -25,6 +25,34 @@ That prints the available targets. Common ones:
 | `sudo make repart-test` | Loopback GPT/repart smoke (requires root) |
 | `make update-test` | Loopback A/B updater smoke (no root) |
 
+### Full-system VM test host requirements (libvirt phase)
+
+`scripts/vm-test.py` drives real appliances under this host's libvirt —
+including the **encrypted user-data + upgrade-path E2E** (`install --encrypt`
+→ `update`). A dev box needs, once:
+
+1. **Libvirt with a default NAT network + storage pool**, and your user in
+   the `libvirt` group (re-login after grouping; a running session keeps its
+   old supplementary groups).
+2. **qemu.conf tweaks**: `security_driver = "none"` (this host's apparmor +
+   virt-aa-helper combination denies every image open) and unprivileged users
+   need `/dev/kvm`.
+3. **A working swtpm** — test domains carry a `<tpm model='tpm-crb'/>`
+   device, without which the installer silently drops encryption and the E2E
+   tests the wrong path. Ubuntu's packaged `usr.bin.swtpm` apparmor profile
+   resolves symlinks, so if libvirt state lives under a symlinked dir (e.g.
+   `/var/lib/libvirt → /garage/libvirt`) it denies mknod even with
+   `security_driver = "none"`; allow it in
+   `/etc/apparmor.d/local/usr.bin.swtpm` + `apparmor_parser -r`. Symptom:
+   domain start fails at `swtpm_setup`; the kernel audit log names the
+   denied path.
+4. **python3-libvirt and python3-pexpect** from dist-packages (the harness
+   pins `/usr/bin/python3`).
+
+The full procedure — create → start → install (`--encrypt`) → update with a
+signed release set served by `make dev-httpd-start` → assertions on version,
+sentinel and LUKS survival — is in [TESTING.md](./TESTING.md).
+
 The test strategy — the phase matrix, the reasoning per phase, what each phase
 must not try to catch, and the cadence — is [TESTING.md](./TESTING.md).
 

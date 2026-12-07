@@ -109,6 +109,7 @@ When coming back to the user, include briefly:
 | Unit tests | `make test` |
 | Untracked files (flake gate) | `make check-untracked` |
 | QEMU HTTP smoke | `make build-qemu && make test-qemu` |
+| Full-system VM + upgrade-path E2E (libvirt, encrypted user data) | `make test-vm VM_STEP=…` — host setup + the install→update cycle: `documentation/TESTING.md` ("D+ — The upgrade-path E2E") and `references/vm-testing.md` in the lemonseed-development skill |
 | Interactive QEMU serial | `make run-qemu` |
 | Production artifacts | `make build-production` |
 | Help | `make` / `make help` |

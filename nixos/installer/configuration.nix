@@ -11,6 +11,17 @@
   ...
 }:
 
+let
+  # cryptsetup dlopens its TPM2 token plugin from systemd's lib dir — plain
+  # packaging leaves it off the loader path, so `cryptsetup open
+  # --token-only` failed with "No usable token is available" (BM round-5).
+  # The wrapped binary covers manual shells AND the web installer's
+  # subprocesses (disks.py / install.py exec cryptsetup by PATH name).
+  cryptsetup-wrapped = pkgs.writeShellScriptBin "cryptsetup" ''
+    export LD_LIBRARY_PATH="${pkgs.systemd}/lib/cryptsetup''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    exec "${pkgs.cryptsetup}/bin/cryptsetup" "$@"
+  '';
+in
 {
   imports = [
     "${modulesPath}/installer/cd-dvd/iso-image.nix"
@@ -68,7 +79,7 @@
     efibootmgr
     grub2_efi
     systemd # systemd-repart, systemd-cryptenroll
-    cryptsetup # luksFormat/open + TPM2 token unlock (M8 P7)
+    cryptsetup-wrapped # luksFormat/open + TPM2 token unlock (M8 P7); wrapper carries the plugin path
     avahi
     pciutils
     usbutils

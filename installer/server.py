@@ -281,6 +281,7 @@ INDEX_HTML = """<!DOCTYPE html>
         <p><strong>Remove the installer CD/USB</strong>, then click Reboot.</p>
         <button id="reboot" class="cta">Reboot</button>
       </div>
+      <p id="console-credential" class="err hidden" style="white-space:pre-wrap"></p>
       <div id="wait-box" class="wait-boot hidden">
         <div class="spinner" role="status" aria-label="Waiting for appliance"></div>
       </div>

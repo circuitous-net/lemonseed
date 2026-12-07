@@ -321,6 +321,17 @@ fi
 
 log "provisioning on ${PV_DEVICE}"
 
+# Data-loss guard (BM round-6): reaching this point with a signature already
+# on the device means either an unencrypted volume whose LV check above
+# failed, or cryptsetup misreporting a LUKS container. Either way, the old
+# contract ("corrupted metadata fails legibly — never a reformat") demands a
+# loud refusal, not pvcreate -ff over someone's household data.
+existing_type="$(blkid -o value -s TYPE "${PV_DEVICE}" 2>/dev/null || true)"
+if [[ -n "${existing_type}" ]]; then
+  log "refusing to provision: ${PV_DEVICE} already carries a '${existing_type}' signature"
+  die_or_skip "refusing to re-provision over existing storage (${existing_type} on ${PV_DEVICE})"
+fi
+
 if ! pvs --noheadings "${PV_DEVICE}" >/dev/null 2>&1; then
   log "pvcreate ${PV_DEVICE}"
   pvcreate -ff -y "${PV_DEVICE}"

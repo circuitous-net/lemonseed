@@ -262,6 +262,78 @@ def _drop_bootstrap() -> None:
         pass
 
 
+# The installer writes the plain-path console credential's $6$ hash here on
+# the ESP (install.py CONSOLE_CREDENTIAL_HASH_REL); same file, both sides.
+ESP_ROOT_HASH_REL = "grub/root-password-hash"
+ESP_DEVICE = Path("/dev/disk/by-partlabel/ESP")
+_ESP_MNT = "/run/lemonseed-esp-ro"
+
+
+def _adopt_esp_console_hash(esp_dir: Path | None = None) -> bool:
+    """Materialize root's hash from the ESP copy (plain-path installs).
+
+    An unencrypted install cannot keep a Hardware password anywhere safe, so
+    the installer seeds a separate one-time console credential's $6$ hash on
+    the ESP. Adoption copies it to ``root-password-hash`` (which
+    ``hashedPasswordFile`` reads on every activation) and applies it to
+    ``/etc/shadow`` immediately — boot 1's console works without waiting for
+    a second activation. The file stays on the ESP: it is a hash, never a
+    plaintext secret, and a later reinstall simply overwrites it.
+
+    *esp_dir* short-circuits the mount for tests (a fake ESP tree); None
+    mounts the real partlabel device read-only.
+    """
+    import subprocess
+
+    if ROOT_HASH_FILE.exists():
+        return False
+    mounted = False
+    if esp_dir is None:
+        if not ESP_DEVICE.exists():
+            syslog.syslog(
+                syslog.LOG_INFO,
+                "lemonseed-hardware-password: no ESP partlabel; nothing to adopt",
+            )
+            return False
+        mountpoint = Path(_ESP_MNT)
+        mountpoint.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run(
+            ["mount", "-t", "vfat", "-o", "ro,umask=0077", str(ESP_DEVICE),
+             _ESP_MNT],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            syslog.syslog(
+                syslog.LOG_WARNING,
+                f"lemonseed-hardware-password: could not mount ESP for adoption: "
+                f"{(proc.stderr or proc.stdout).strip().splitlines()[:1]}",
+            )
+            return False
+        mounted = True
+        esp_dir = mountpoint
+    try:
+        hash_file = esp_dir / ESP_ROOT_HASH_REL
+        if not hash_file.is_file():
+            return False  # encrypted-path box, or an install predating the feature
+        stored_hash = hash_file.read_text(encoding="utf-8").strip()
+        if not stored_hash.startswith("$6$"):
+            syslog.syslog(
+                syslog.LOG_WARNING,
+                "lemonseed-hardware-password: ESP root-hash is not a $6$ line; ignoring",
+            )
+            return False
+        _write_private(ROOT_HASH_FILE, stored_hash + "\n")
+    finally:
+        if mounted:
+            subprocess.run(["umount", _ESP_MNT], capture_output=True, check=False)
+    if _set_root_shadow(stored_hash):
+        syslog.syslog(
+            syslog.LOG_INFO,
+            "lemonseed-hardware-password: adopted plain-path console credential",
+        )
+    return True
+
+
 def adopt() -> bool:
     """Adopt the installer's bootstrap file once; ``True`` when absorbed.
 
@@ -329,6 +401,18 @@ def ensure_adopted() -> None:
                     f"lemonseed-hardware-password: adoption attempt failed: {exc}",
                 )
             time.sleep(10)
+        # Plain-path boxes (§5) have no bootstrap file at all — their console
+        # credential rides the ESP as a $6$ hash. If it is present and root's
+        # hash was never materialized, adopt it now; otherwise this is a
+        # no-op (an encrypted box always reaches `adopt()` returning True).
+        try:
+            if not ROOT_HASH_FILE.exists():
+                _adopt_esp_console_hash()
+        except Exception as exc:  # noqa: BLE001 — startup boundary: report
+            syslog.syslog(
+                syslog.LOG_WARNING,
+                f"lemonseed-hardware-password: console-hash adoption failed: {exc}",
+            )
         syslog.syslog(
             syslog.LOG_WARNING,
             "lemonseed-hardware-password: adoption gave up; the reveal adopts lazily",

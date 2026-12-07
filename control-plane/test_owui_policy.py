@@ -88,6 +88,7 @@ def models_spec(
     mode: str = "selective_management",
     own_ids: Optional[list[str]] = None,
     definitions: Optional[dict[str, dict]] = None,
+    child_routing: bool = False,
 ) -> owui_policy.EntitySpec:
     handler = owui_policy.ENTITY_KINDS["models"]
     config = handler.validate(
@@ -97,6 +98,7 @@ def models_spec(
             "own_ids": own_ids or ["lemonseed-ai"],
             "reserved_name_regex": "^Lemonseed.*$",
             "definitions": definitions or {},
+            "child_routing": child_routing,
         },
     )
     return owui_policy.EntitySpec(kind="models", mode=mode, config=config, reason="t")
@@ -750,6 +752,7 @@ class TestResolvers(unittest.TestCase):
         ctx = owui_policy.ResolverContext(
             litellm_base="http://lemonseed-litellm:4000/v1",
             secrets={"LITELLM_MASTER_KEY": "sk-lemon"},
+            mcp_tools_available=True,
         )
         conns = owui_policy.RESOLVERS["tool_server_connections"](ctx)
         self.assertEqual(len(conns), 1)
@@ -764,6 +767,17 @@ class TestResolvers(unittest.TestCase):
             [{"principal_type": "user", "principal_id": "*", "permission": "read"}],
         )
         self.assertTrue(conn["info"].get("id"))
+
+    def test_tool_server_connections_skip_without_mcp_modules(self) -> None:
+        # The fresh-install shape: the proxy serves an empty /mcp, so
+        # registering 'lemonseed-tools' would fail visibly on every turn.
+        with self.assertRaises(owui_policy.PolicyError):
+            owui_policy.RESOLVERS["tool_server_connections"](
+                owui_policy.ResolverContext(
+                    litellm_base="http://lemonseed-litellm:4000/v1",
+                    secrets={"LITELLM_MASTER_KEY": "sk-lemon"},
+                )
+            )
 
     def test_tool_server_connections_unresolved_without_litellm(self) -> None:
         for ctx in (
@@ -1059,6 +1073,56 @@ class TestPlanner(unittest.TestCase):
             definitions={"lemonseed-ai": want},
         )
         self.assertEqual(result.actions, [])
+
+    def test_models_child_routing_grants_flagged_users_only_the_filtered_entity(self) -> None:
+
+        def _routing_spec() -> owui_policy.EntitySpec:
+            return models_spec(
+                own_ids=["Lemonseed AI", "Lemonseed AI with Content Filters"],
+                definitions={
+                    "Lemonseed AI": {"id": "Lemonseed AI", "name": "Lemonseed AI"},
+                    "Lemonseed AI with Content Filters": {
+                        "id": "Lemonseed AI with Content Filters",
+                        "name": "Lemonseed AI with Content Filters",
+                    },
+                },
+                child_routing=True,
+            )
+
+        ctx = owui_policy.ResolverContext(cp_users=[
+            {"email": "admin@localhost", "owui_id": "u-admin"},
+            {"email": "mum@localhost", "owui_id": "u-mum"},
+            {"email": "kid@localhost", "content_filtered": True, "owui_id": "u-kid"},
+            # Disabled and id-less users are never granted.
+            {"email": "old@localhost", "disabled": True, "content_filtered": True,
+             "owui_id": "u-old"},
+            {"email": "new@localhost", "content_filtered": True, "owui_id": ""},
+        ])
+        handler = owui_policy.ENTITY_KINDS["models"]
+        desired = handler.desired(_routing_spec(), ctx)
+        plain = desired["Lemonseed AI"]["access_grants"]
+        filtered = desired["Lemonseed AI with Content Filters"]["access_grants"]
+        self.assertEqual(
+            [g["principal_id"] for g in plain], ["u-admin", "u-mum"],
+        )
+        # Flagged users are routed onto the filtered entity — and ONLY it:
+        # a flagged user must never be able to pick the unfiltered model.
+        self.assertEqual(
+            [g["principal_id"] for g in filtered], ["u-kid"],
+        )
+
+    def test_models_routing_skipped_without_identity_truth(self) -> None:
+        # Empty cp_users (PG down, first boot) means "no identity truth": stale
+        # grants persist rather than an empty desired-set revoking everyone.
+        node = models_spec(
+            own_ids=["Lemonseed AI"],
+            definitions={"Lemonseed AI": {"id": "Lemonseed AI", "name": "Lemonseed AI"}},
+            child_routing=True,
+        )
+        desired = owui_policy.ENTITY_KINDS["models"].desired(
+            node, owui_policy.ResolverContext()
+        )
+        self.assertNotIn("access_grants", desired["Lemonseed AI"])
 
     def test_models_foreign_reserved_name_reported_on_audit_tick(self) -> None:
         have = {"id": "uuid-foreign", "name": "Lemonseed Robot"}
@@ -1602,6 +1666,11 @@ class TestReconcile(unittest.TestCase):
             imported.update(chunk)
         manifest = load_real_manifest()
         for key in manifest.settings:
+            if key == "tool_server.connections":
+                # Fresh boot has no enabled module behind the proxy yet: the
+                # connection must be skipped (and re-added when one enables).
+                self.assertNotIn(key, imported, key)
+                continue
             self.assertIn(key, imported, key)
         self.assertIs(fake.config["web.search.enable"], False)
         self.assertIs(fake.config["ollama.enable"], False)
@@ -1680,14 +1749,13 @@ class TestReconcile(unittest.TestCase):
                      if e["key"] == "models:access:m-1")
         self.assertEqual(entry["state"], "fixed")
         # Second run: m-1's wildcard grant is present, so nothing writes for
-        # it; the two models created in run 1 get their grants here instead.
+        # it. The two owned models now get per-user grants via child_routing —
+        # but this fixture has no identity truth (cp_users empty), so routing
+        # degrades to skip and their rows keep the create-time public fallback.
         fake.model_access_updates.clear()
         state2 = owui_policy.reconcile(18080, self.BOOT, self._deps(fake))
         self.assertTrue(state2["ok"], state2.get("last_error"))
-        self.assertEqual(
-            sorted(u[0] for u in fake.model_access_updates),
-            ["Lemonseed AI", "Lemonseed AI with Content Filters"],
-        )
+        self.assertEqual(sorted(u[0] for u in fake.model_access_updates), [])
         self.assertFalse(
             any(e["key"] == "models:access:m-1" for e in state2["drift"]["entries"])
         )

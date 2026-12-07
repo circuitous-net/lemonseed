@@ -589,6 +589,7 @@ def _policy_context() -> owui_policy.ResolverContext:
         }
     secrets = dict(_module_credentials(MODULE_ID))
     litellm_base = ""
+    mcp_tools_available = False
     try:
         from litellm import LITELLM_BASE, master_key
 
@@ -603,10 +604,17 @@ def _policy_context() -> owui_policy.ResolverContext:
         secrets["LITELLM_MASTER_KEY"] = master_key()
     except Exception as exc:  # noqa: BLE001 — a litellm problem must not break the lemond path
         print(f"open-webui policy: litellm context unavailable: {exc}", flush=True)
+    try:
+        from module_manager import litellm_contributions
+
+        mcp_tools_available = bool(litellm_contributions())
+    except Exception as exc:  # noqa: BLE001 — tool registration must not break the chat path
+        print(f"open-webui policy: MCP contributions unavailable: {exc}", flush=True)
     return owui_policy.ResolverContext(
         secrets=secrets,
         lemond_base=LEMONADE_BASE,
         litellm_base=litellm_base,
+        mcp_tools_available=mcp_tools_available,
         placeholders=placeholders,
         cp_users=auth.owui_identities(),
     )

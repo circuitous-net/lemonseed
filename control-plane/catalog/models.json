@@ -27,6 +27,14 @@
       "description": "Alibaba's high-performance all-rounder. Qwen is especially strong at coding, math, and technical projects, and scales from small to very large sizes."
     },
     {
+      "id": "muse",
+      "name": "Muse Glimmer",
+      "maker": "Meta",
+      "country": "USA",
+      "flag": "🇺🇸",
+      "description": "Meta's agentic multimodal model. In the 30B class, Muse Glimmer is built for autonomous agent work rather than general chat: reliable tool calls with precise schemas, multi-step plans that diagnose and recover from failures, and image understanding through a dedicated vision encoder — all in the same ~17 GB memory envelope as its dense peers."
+    },
+    {
       "id": "lfm2",
       "name": "LFM2",
       "maker": "Liquid AI",
@@ -163,17 +171,31 @@
       "license": "Apache-2.0"
     },
     {
-      "id": "Qwen3.6-35B-A3B-GGUF",
-      "display_name": "Qwen3.6 35B A3B",
+      "id": "Qwen3.8-27B-GGUF",
+      "display_name": "Qwen3.8 27B",
       "family": "qwen",
       "vendor": "Alibaba",
       "backend": "llamacpp",
       "recipe": "llamacpp",
-      "checkpoint": "unsloth/Qwen3.6-35B-A3B-GGUF:Q4_K_M",
-      "min_vram_gb": 22.0,
-      "min_ram_gb": 12.0,
-      "weights_gb": 23.30,
+      "checkpoint": "unsloth/Qwen3.8-27B-GGUF:Q4_K_M",
+      "min_vram_gb": 18.0,
+      "min_ram_gb": 10.0,
+      "weights_gb": 16.56,
       "rank": 20,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "Muse-Glimmer-30B-GGUF",
+      "display_name": "Meta Muse Glimmer",
+      "family": "muse",
+      "vendor": "Meta",
+      "backend": "llamacpp",
+      "recipe": "llamacpp",
+      "checkpoint": "meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M",
+      "min_vram_gb": 18.0,
+      "min_ram_gb": 10.0,
+      "weights_gb": 16.76,
+      "rank": 21,
       "license": "Apache-2.0"
     },
     {

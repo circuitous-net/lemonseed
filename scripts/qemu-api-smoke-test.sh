@@ -2983,12 +2983,46 @@ PY
     # Short chat end-to-end through the household path; then tie it to
     # llama-server by counting lemond's journal inference entries.
     inf_pre="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
+    # The OWUI config-reset stage above rotates SPA tokens, so mint a fresh
+    # one before the household chat call; /api/v1 rides Open WebUI auth (the
+    # gateway edge-auth only proves the *portal* session to nginx).
+    owui_chat_token="$(curl -sS --max-time 60 -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" \
+      --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+      -X POST "http://${AUTH_HOST}:${HOST_PORT}/api/v1/auths/signin" \
+      -H 'Content-Type: application/json' \
+      -d '{"email":"smoke@trusted-header.ignored","password":"trusted-header-signin-ignores-body"}' \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token") or "")')"
+    if [[ -z "${owui_chat_token}" ]]; then
+      echo "FAIL: could not mint a fresh OWUI token for the short chat" >&2
+      exit 1
+    fi
+    # The module install/remove stages above cycle LiteLLM (config restart,
+    # ~10 s python boot), and OWUI's model registry reads empty during that
+    # window ("Model not found" on an otherwise healthy chain). Wait —
+    # bounded — for the friendly entity to reappear before the household call.
+    registry=""
+    for _ in $(seq 1 60); do
+      registry="$(curl -sS --max-time 30 -b "${COOKIE_JAR}" \
+        --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+        "http://${AUTH_HOST}:${HOST_PORT}/api/v1/models" \
+        -H "Authorization: Bearer ${owui_chat_token}" || true)"
+      if printf '%s' "${registry}" | grep -q 'Lemonseed AI'; then
+        break
+      fi
+      sleep 2
+    done
+    echo "DEBUG owui registry ($(printf '%s' "${registry}" | wc -c) bytes): $(head -c 300 <<< "${registry}")"
+    if ! printf '%s' "${registry}" | grep -q 'Lemonseed AI'; then
+      echo "FAIL: OWUI model registry has no Lemonseed entity after 120s" >&2
+      exit 1
+    fi
     # Capture the status; a bare `curl -f` 401 here reads as an unrelated
     # auth failure when the real cause is upstream (LiteLLM/OWUI on 47.x).
     chat_code="$(curl -sS --max-time 90 -b "${COOKIE_JAR}" \
       --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
       "http://${AUTH_HOST}:${HOST_PORT}/api/v1/chat/completions" \
       -H 'Content-Type: application/json' \
+      -H "Authorization: Bearer ${owui_chat_token}" \
       -d '{"model":"Lemonseed AI","messages":[{"role":"user","content":"Reply with just OK"}],"max_tokens":12}' \
       -o /tmp/qemu-gpu-chat.json \
       -w '%{http_code}' || echo curl-error)"

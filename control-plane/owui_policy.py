@@ -151,6 +151,16 @@ class ResolverContext:
     api_map: dict[str, str] = field(default_factory=dict)
     secrets: dict[str, str] = field(default_factory=dict)
     lemond_base: str = ""
+    # True only when the LiteLLM proxy currently serves at least one MCP
+    # server (an enabled plugin module). The OWUI tool-server connection
+    # advertises 'lemonseed-tools' and fails visibly in every chat turn if
+    # registered against a proxy with an empty /mcp — so it must track this.
+    mcp_tools_available: bool = False
+    # D33 per-user routing: when true, the owned model rows get computed
+    # access_grants — flagged users see ONLY the filtered entity, everyone
+    # else (admin included) only the unfiltered one. Sourced from the CP's
+    # `content_filter` group attribute via auth.
+    child_routing: bool = False
     # Empty until the LiteLLM proxy is serving (M9 P1): the connection settings
     # derived from it then resolve to skip-with-drift, keeping OWUI pointed at
     # lemond until the cutover target is a verified fact.
@@ -677,9 +687,15 @@ def _resolve_tool_server_connections(ctx: ResolverContext) -> list[dict[str, Any
     reaches the proxy over the lemon network by container DNS — with /v1
     stripped, because LiteLLM serves MCP at the root. Bearer auth is the
     master key; tool calls ride the same credential the chat path uses.
+
+    Registered only when the proxy actually serves an MCP server (an enabled
+    plugin module): OWUI shows a per-turn "Failed to connect to MCP server"
+    warning against an empty /mcp, which reads as breakage and burns tokens.
+    Enabling the module re-renders LiteLLM's config and reconciles this into
+    OWUI on the next tick; disabling removes it again.
     """
-    if not ctx.litellm_base:
-        raise PolicyError("litellm proxy is not ready yet")
+    if not ctx.mcp_tools_available:
+        raise PolicyError("no enabled module serves MCP tools yet")
     key = ctx.secrets.get("LITELLM_MASTER_KEY")
     if not key:
         raise PolicyError("secret LITELLM_MASTER_KEY is not available yet")
@@ -881,7 +897,7 @@ class ModelsHandler:
             config,
             {"own_by": str, "own_ids": list, "reserved_name_regex": str},
             allowed={"own_by", "own_ids", "reserved_name_regex", "definitions",
-                     "ensure_public"},
+                     "ensure_public", "child_routing"},
         )
         if mode not in COLLECTION_MODES:
             raise ValueError(f"models: mode must be one of {sorted(COLLECTION_MODES)}")
@@ -892,6 +908,8 @@ class ModelsHandler:
             raise ValueError("models: own_ids must be a list of non-empty strings")
         if not isinstance(config.get("ensure_public", False), bool):
             raise ValueError("models: ensure_public must be a boolean")
+        if not isinstance(config.get("child_routing", False), bool):
+            raise ValueError("models: child_routing must be a boolean")
         try:
             compiled = re.compile(config["reserved_name_regex"], re.IGNORECASE)
         except re.error as exc:
@@ -935,11 +953,57 @@ class ModelsHandler:
     def desired(self, spec: EntitySpec, ctx: ResolverContext) -> dict[str, dict]:
         # Day one: definitions ship empty (Phase 5/LiteLLM fills them); the
         # kind still arms ownership + the reserved-name sweep.
-        return {
+        out = {
             str(model_id): copy.deepcopy(definition)
             for model_id, definition in spec.config.get("definitions", {}).items()
             if isinstance(definition, dict)
         }
+        # meta.toolIds names the MCP tool-server connection; advertising it
+        # while no module serves tools makes every chat turn try (and fail)
+        # to connect 'lemonseed-tools'. The empty list is an explicit owned
+        # value — it self-heals stale rows back off, and flips on again when
+        # a module enables tools.
+        if not ctx.mcp_tools_available:
+            for definition in out.values():
+                meta = definition.get("meta")
+                if isinstance(meta, dict) and "toolIds" in meta:
+                    meta["toolIds"] = []
+
+        # D33's per-user routing: flagged users are routed onto the filtered
+        # entity by making it the ONLY model they can see, while everyone
+        # else — admin included — sees only the unfiltered one. Grants name
+        # OWUI user ids; a user whose id is not yet captured (created this
+        # run) simply cannot pick a model until the next reconcile tick.
+        # Opted into via the manifest (`child_routing`); skipped when there is
+        # no identity truth (empty cp_users — PG down or pre-first-boot),
+        # matching how the users entity degrades: stale grants persist rather
+        # than an empty desired-set wiping everyone's access.
+        if spec.config.get("child_routing") and ctx.cp_users:
+            flagged = sorted(
+                u["owui_id"]
+                for u in ctx.cp_users
+                if u.get("content_filtered") and not u.get("disabled") and u.get("owui_id")
+            )
+            unflagged = sorted(
+                u["owui_id"]
+                for u in ctx.cp_users
+                if not u.get("content_filtered") and not u.get("disabled") and u.get("owui_id")
+            )
+
+            def _grants(ids: list[str]) -> list[dict[str, str]]:
+                return [
+                    {
+                        "principal_type": "user",
+                        "principal_id": uid,
+                        "permission": "read",
+                    }
+                    for uid in ids
+                ]
+
+            for model_id, definition in out.items():
+                is_filtered = "Content Filters" in model_id
+                definition["access_grants"] = _grants(flagged if is_filtered else unflagged)
+        return out
 
     def changes(self, spec: EntitySpec, desired: dict, observed: dict) -> Optional[dict]:
         payload: dict[str, Any] = {}
@@ -995,6 +1059,11 @@ class ModelsHandler:
         # that omits the key 500s. Carry our public read grant explicitly: it
         # is what ensure_public asserts anyway, and the admin service identity
         # passes filter_allowed_access_grants untouched.
+        # With child_routing, desired() supplies per-user grants whenever
+        # there is identity truth; this fallback only fires without it (PG
+        # down / first boot), failing open to public rather than hiding chat
+        # from everyone. Documented known window: a flagged user created while
+        # the DB was unreadable is exposed until the next converging tick.
         if "access_grants" not in body:
             body["access_grants"] = [dict(self.PUBLIC_READ_GRANT)]
         return body
@@ -1550,10 +1619,19 @@ def plan(
     if models_spec is not None and models_spec.config.get("ensure_public"):
         models_handler = ENTITY_KINDS["models"]
         public_grants = [dict(models_handler.PUBLIC_READ_GRANT)]
+        # With child_routing on, the owned rows' access_grants are computed
+        # per user in ModelsEntity.desired (flagged users see only the
+        # filtered entity) — a wildcard grant here would silently re-expose
+        # the unfiltered model to flagged children every reconcile.
+        managed_ids = (
+            set(models_spec.config.get("own_ids", []))
+            if models_spec.config.get("child_routing")
+            else set()
+        )
         observed_models = observed_entities.get("models", {})
         for entity_id in sorted(observed_models):
             have = observed_models[entity_id]
-            if models_handler.reserved(models_spec, have):
+            if models_handler.reserved(models_spec, have) or entity_id in managed_ids:
                 continue
             if _has_public_read_grant(have.get("access_grants")):
                 continue

@@ -744,6 +744,16 @@ def _load_users(conn) -> list[dict[str, Any]]:
         groups_by_user: dict[str, list[str]] = {}
         for username, name in cur.fetchall():
             groups_by_user.setdefault(username, []).append(name)
+        # Group attributes carry the routing flags (M7 D-3: keys are declared
+        # in usermgmt.ATTRIBUTE_KEYS, values validated on write). Only the
+        # `content_filter` boolean is resolved here — onto users below.
+        cur.execute(
+            """
+            SELECT group_name FROM group_attributes
+            WHERE key = 'content_filter' AND value = 'true'::jsonb
+            """
+        )
+        content_filter_groups: set[str] = {group_name for (group_name,) in cur.fetchall()}
     users: list[dict[str, Any]] = []
     for (
         username,
@@ -764,6 +774,12 @@ def _load_users(conn) -> list[dict[str, Any]]:
                 "owui_id": str(owui_id) if owui_id else "",
                 "last_login": last_login.isoformat() if last_login else "",
                 "groups": groups_by_user.get(username, []),
+                # M7's promised consumer of the group attribute engine: a user
+                # is content-filtered when ANY of their groups carries the
+                # `content_filter` attribute set true (OR-resolution, §11).
+                "content_filtered": any(
+                    g in content_filter_groups for g in groups_by_user.get(username, [])
+                ),
             }
         )
     return users
@@ -928,6 +944,9 @@ def owui_identities() -> list[dict[str, Any]]:
             "name": str(row.get("display_name") or row["username"]),
             "is_admin": ADMIN_GROUP in (row.get("groups") or []),
             "disabled": bool(row.get("disabled")),
+            # Group-attribute routing flag (M7 §11 consumer): OWUI's model
+            # grants route these users onto the filtered entity.
+            "content_filtered": bool(row.get("content_filtered")),
             "owui_id": str(row.get("owui_id") or ""),
         }
         for row in rows

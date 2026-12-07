@@ -35,6 +35,7 @@
   const phasePct = document.getElementById("phase-pct");
   const barFill = document.getElementById("bar-fill");
   const rebootBox = document.getElementById("reboot-box");
+  const credEl = document.getElementById("console-credential");
   const rebootBtn = document.getElementById("reboot");
   const waitBox = document.getElementById("wait-box");
   const errEl = document.getElementById("err");
@@ -100,8 +101,14 @@
     }
     if (disk.preservable_user_data) {
       warnEl.classList.remove("hidden");
-      warnEl.textContent =
-        "This disk has an existing Lemonseed install, which will be overwritten with a fresh install.";
+      // Mode-aware: the same disk supports both paths, and the banner should
+      // say which one is armed right now (BM round-5 feedback — "overwritten"
+      // reads alarming when preserve is selected). The version is not yet
+      // known at banner time (it comes from the release manifest later), so
+      // no version is named here.
+      warnEl.textContent = preserveRadio.checked
+        ? "This disk has an existing Lemonseed install, which will be upgraded to a fresh system while preserving user data."
+        : "This disk has an existing Lemonseed install, which will be overwritten with a fresh install.";
     } else if (disk.wipe_warning || disk.existing_os) {
       warnEl.classList.remove("hidden");
       warnEl.textContent =
@@ -202,10 +209,14 @@
     if (!enabled) resetAdminCheck.checked = false;
   }
 
-  preserveRadio.addEventListener("change", syncResetAdmin);
+  preserveRadio.addEventListener("change", () => {
+    syncResetAdmin();
+    updateWarn(selectedDisk);
+  });
   eraseRadio.addEventListener("change", () => {
     syncResetAdmin();
     syncEncrypt();
+    updateWarn(selectedDisk);
   });
 
   // Encryption is a sub-choice of erase-and-format only: a preserve keeps
@@ -418,6 +429,17 @@
     }
     if (st.can_reboot && st.phase === "await_usb") rebootBox.classList.remove("hidden");
     else rebootBox.classList.add("hidden");
+    // The plain-path console credential is revealed exactly once, on the
+    // completion screen: it is the only copy of a working root password on an
+    // unencrypted box (the Hardware password deliberately is not persisted).
+    if (st.console_credential && st.phase === "await_usb") {
+      credEl.classList.remove("hidden");
+      credEl.textContent =
+        "Console recovery credential — write this down now, it is shown " +
+        "only once: " + st.console_credential;
+    } else {
+      credEl.classList.add("hidden");
+    }
   }
 
   function applianceOrigins() {

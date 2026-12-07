@@ -10,6 +10,17 @@
 }:
 
 let
+  # cryptsetup dlopens its TPM2/fido2 token plugins from systemd's lib dir,
+  # which plain NixOS packaging does not put on the loader path (M8 P7 review;
+  # BM round-5: `cryptsetup open --token-only` in the installer failed with
+  # "No usable token is available" — libcryptsetup-token-systemd-tpm2.so not
+  # found). Wrap so EVERY invocation by name — provision units, installer
+  # server subprocesses, interactive shells — sees the token library.
+  cryptsetup-wrapped = pkgs.writeShellScriptBin "cryptsetup" ''
+    export LD_LIBRARY_PATH="${pkgs.systemd}/lib/cryptsetup''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    exec "${pkgs.cryptsetup}/bin/cryptsetup" "$@"
+  '';
+
   # Strip shebang; writeShellApplication supplies its own.
   scriptBody =
     let
@@ -25,7 +36,7 @@ let
       util-linux
       lvm2
       btrfs-progs
-      cryptsetup
+      cryptsetup-wrapped
       # systemd-ask-password (Hardware-password fallback, M8 P7) and systemctl
       # (the bounded unlock-retry reboot/halt, D-E2) come from the systemd
       # package, which the initrd and stage 2 already carry.
@@ -106,7 +117,12 @@ in
     # The wrapper's runtimeInputs are store paths, not initrd closures —
     # pull the unlock tooling in explicitly (M8 P7; systemd itself is
     # already in the systemd-initrd closure, but list it so the wrapper's
-    # PATH always resolves).
+    # PATH always resolves). The WRAPPER must be listed too: BM round-6,
+    # storePaths kept the real cryptsetup while the provisioner's PATH
+    # pointed only at the (missing) wrapper — every cryptsetup call failed
+    # with 127, isLuks misread a LUKS container as blank, and pvcreate -ff
+    # destroyed user data on the first post-update boot.
+    cryptsetup-wrapped
     pkgs.cryptsetup
     pkgs.systemd
   ];
@@ -155,7 +171,7 @@ in
   environment.systemPackages = with pkgs; [
     lvm2
     btrfs-progs
-    cryptsetup
+    cryptsetup-wrapped
     provisionScript
   ];
 

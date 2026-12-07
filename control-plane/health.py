@@ -229,6 +229,100 @@ def probe_gpu_readiness(
     return True, ", ".join(sorted(vendors)) + " ready"
 
 
+# Weights-resident floor: a llama.cpp that silently fell back to CPU leaves the
+# card at single-digit MiB, while the smallest catalog model holds ~2.5 GiB of
+# weights. Same constant the D+ smoke's residency gate asserts against.
+RESIDENCY_MIN_MIB = 2048
+
+
+def _nvidia_vram_used_mib(timeout: float) -> Optional[int]:
+    """Largest memory.used across GPUs, or None when nvidia-smi is unusable."""
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None
+    values: list[int] = []
+    for line in out.splitlines():
+        try:
+            values.append(int(line.strip()))
+        except ValueError:
+            continue
+    return max(values) if values else None
+
+
+def _amdgpu_vram_used_mib() -> Optional[int]:
+    """Largest device-resident total across amdgpu cards, in MiB (None: unreadable).
+
+    Weights can sit in either accounting bucket: dGPUs allocate from
+    mem_info_vram_*, while APUs (Strix Halo iGPU) expose only a tiny dedicated
+    carve (~512 MiB) and back model weights with GTT — mem_info_gtt_used is
+    the counter that moves there. Sum both per card so unified-memory parts
+    read as resident instead of falsely "serving from CPU".
+    """
+    best_bytes: Optional[int] = None
+    for card in Path("/sys/class/drm").glob("card*"):
+        vendor_file = card / "device" / "vendor"
+        try:
+            if vendor_file.read_text(encoding="utf-8").strip() != "0x1002":
+                continue
+            used = int((card / "device" / "mem_info_vram_used").read_text())
+            gtt = int((card / "device" / "mem_info_gtt_used").read_text())
+        except (OSError, ValueError):
+            continue
+        best_bytes = max(best_bytes or 0, used + gtt)
+    return best_bytes // (1024 * 1024) if best_bytes is not None else None
+
+
+def _read_vram_mib(vendor: str, timeout: float) -> Optional[int]:
+    """Vendor seam so tests can fake the reading."""
+    if vendor == "nvidia":
+        return _nvidia_vram_used_mib(timeout)
+    if vendor == "amd":
+        return _amdgpu_vram_used_mib()
+    return None
+
+
+def model_weights_resident(
+    gpus: Optional[list[dict[str, Any]]] = None,
+    threshold_mib: int = RESIDENCY_MIN_MIB,
+    timeout: float = DEFAULT_TIMEOUT_SEC,
+) -> tuple[bool, str]:
+    """True when a detected dGPU actually holds the model's weights.
+
+    The silent-CPU-fallback class this exists for: lemond reports the load
+    "successful" and keeps serving chat while llama.cpp lost CUDA init and
+    runs entirely on CPU — the card sits at single-digit MiB and nothing in
+    lemond's API or the kernel log says so. Vendor list comes from the
+    hardware inventory (never hardcoded); a box without a dGPU is vacuously
+    resident, since CPU-only inference is its design. With several vendors
+    detected, any one above the floor passes — the planner serves on exactly
+    one backend and this check's job is catching "none of them do".
+    """
+    vendors = {
+        str(g.get("vendor", "")).lower()
+        for g in (gpus or [])
+        if isinstance(g, dict)
+    }
+    vendors &= {"nvidia", "amd"}
+    if not vendors:
+        return True, "no dGPU detected"
+
+    best: Optional[int] = None
+    for vendor in sorted(vendors):
+        reading = _read_vram_mib(vendor, timeout)
+        if reading is None:
+            return False, f"{vendor} VRAM usage unreadable"
+        best = reading if best is None else max(best, reading)
+    if best is not None and best >= threshold_mib:
+        return True, f"{best} MiB resident"
+    return False, f"GPU shows {best} MiB in use (below the {threshold_mib} MiB weights floor)"
+
+
 # --- tracker -----------------------------------------------------------------
 
 

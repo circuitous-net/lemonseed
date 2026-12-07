@@ -279,14 +279,16 @@ let
 
   # Containers reach host-local lemond via host.docker.internal:80 (not :13305).
   # Allow Docker private bridge ranges only — not typical LAN (192.168/16).
+  # NOTE: the nginx-recommended headers include (bound into every location
+  # that uses this snippet) already sets Host / X-Real-IP / X-Forwarded-*.
+  # Repeating them here emits DUPLICATE Host headers, and lemonade 2026.47.x
+  # (llama.cpp HTTP hardening) rejects those with a bare 400 — which is how
+  # the whole LiteLLM→lemond chat path 400s while direct curls succeed.
   lemondProxy = ''
     allow 127.0.0.0/8;
     allow 172.16.0.0/12;
     deny all;
     proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header Authorization $http_authorization;
     proxy_pass_header Authorization;
     proxy_read_timeout 3600s;

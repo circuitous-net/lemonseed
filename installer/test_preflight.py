@@ -183,6 +183,51 @@ class LuksTrialTests(unittest.TestCase):
             ["cryptsetup", "isLuks", "/dev/sda4"], capture_output=True, check=False
         )
 
+    def test_a_working_tpm_token_opens_the_container_for_inspection(self) -> None:
+        # BM round-5 finding: the PV lives inside the LUKS container, so the
+        # inspection needs it open across vgchange/lvs. The old flow trial-
+        # unlocked and closed, then activated a VG that no longer existed —
+        # "VG appliance has no logical volume user-data" on healthy machines.
+        node = {
+            "type": "disk",
+            "children": [
+                {
+                    "type": "part",
+                    "path": "/dev/sda4",
+                    "partlabel": disks.STORAGE_PARTLABEL,
+                    "parttype": disks.LVM_PARTTYPE,
+                    "size": 100,
+                }
+            ],
+        }
+        with (
+            mock.patch.object(disks, "is_luks", return_value=True),
+            mock.patch.object(disks, "luks_token_unlock", return_value=True),
+            mock.patch.object(disks, "_luks_token_open", return_value=True) as m_open,
+            mock.patch.object(disks, "_close_mapper") as m_close,
+            mock.patch.object(
+                disks, "_run_text", return_value=""
+            ) as m_text,
+            mock.patch.object(disks.subprocess, "run") as m_run,
+        ):
+            summary, reason = disks._preservable_user_data(node)
+        # The real mapper was opened (not just trialled)...
+        m_open.assert_called_once_with("/dev/sda4")
+        self.assertEqual(
+            m_text.call_args_list[0].args[0],
+            ["lvs", "--noheadings", "-o", "lv_path",
+             f"{disks.VG_NAME}/{disks.LV_NAME}"],
+        )
+        # ...and the failure is now the LV check with the container still up,
+        # while cleanup still tears down both VG and mapper.
+        self.assertIsNone(summary)
+        self.assertIn("no logical volume", reason)
+        # Cleanup: VG deactivated (subprocess) and the mapper closed via
+        # _close_mapper — both must run even though lvs found nothing.
+        argvs = [c.args[0] for c in m_run.call_args_list]
+        self.assertIn(["vgchange", "-an", disks.VG_NAME], argvs)
+        m_close.assert_called_once_with(disks.TRIAL_MAPPER)
+
     def test_a_locked_luks_volume_still_offers_preserve(self) -> None:
         # §4.3: the token failing at discovery time does not kill the preserve
         # switch — the options page collects the Hardware password instead.
@@ -205,11 +250,12 @@ class LuksTrialTests(unittest.TestCase):
             mock.patch.object(disks, "luks_token_unlock", return_value=False),
             mock.patch.object(disks, "luks_label", return_value=disks.LUKS_LABEL),
         ):
-            summary = disks._preservable_user_data(node)
+            summary, reason = disks._preservable_user_data(node)
         self.assertEqual(
             summary,
             {"storage_uuid": None, "size_bytes": 100, "luks": True, "locked": True},
         )
+        self.assertEqual(reason, "")
 
     def test_a_locked_volume_without_the_lemonseed_label_greys_preserve(self) -> None:
         # Round-3 finding: a fresh-but-empty LUKS2 container (a failed previous
@@ -232,7 +278,12 @@ class LuksTrialTests(unittest.TestCase):
             mock.patch.object(disks, "luks_token_unlock", return_value=False),
             mock.patch.object(disks, "luks_label", return_value=""),
         ):
-            self.assertIsNone(disks._preservable_user_data(node))
+            summary, reason = disks._preservable_user_data(node)
+        self.assertIsNone(summary)
+        # The whole point of the reason string: a greyed radio is diagnosable
+        # from logs alone — the label check that failed must be named.
+        self.assertIn("locked LUKS2", reason)
+        self.assertIn(disks.LUKS_LABEL, reason)
 
     def test_luks_label_reads_the_luksdump_header(self) -> None:
         with mock.patch.object(

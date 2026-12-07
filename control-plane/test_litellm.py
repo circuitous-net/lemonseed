@@ -53,6 +53,10 @@ class ConfigRenderTests(unittest.TestCase):
         # indented inside litellm_params (verified in its own test above).
         self.assertEqual(full.count("\nguardrails:"), 1)
         self.assertEqual(full.count(f"- model_name: {litellm.ENTITY_PLAIN}\n"), 1)
+        # pre_call only, ever: post_call BLOCK raises mid-stream on streaming
+        # responses and LiteLLM aborts the connection (BM round-6,
+        # TransferEncodingError). If this regresses, chat dies randomly.
+        self.assertNotIn("post_call", full)
 
     def test_guardrail_attaches_inside_litellm_params(self) -> None:
         text = litellm.render_config("m1", filtered_enabled=True)
@@ -192,7 +196,8 @@ class SupervisorTests(unittest.TestCase):
             self._model("qwen3-8b"),
             mock.patch.object(litellm, "_container_running", return_value=False),
             mock.patch.object(litellm, "_container_exists", return_value=False),
-            mock.patch.object(litellm, "_port_open", return_value=False),
+            # Port opens immediately: "started" must mean serving.
+            mock.patch.object(litellm, "_port_open", return_value=True),
             mock.patch.object(litellm, "_pull_image", return_value=(True, "present")),
             mock.patch.object(
                 litellm, "_resolve_ref", return_value="ghcr.io/berriai/litellm@sha256:x"
@@ -201,7 +206,7 @@ class SupervisorTests(unittest.TestCase):
             mock.patch.object(litellm, "_docker", side_effect=docker) as docker_mock,
         ):
             litellm.supervise_litellm_once()
-        self.assertEqual(litellm._state[litellm.LITELLM_CONTAINER]["state"], "starting")
+        self.assertEqual(litellm._state[litellm.LITELLM_CONTAINER]["state"], "ready")
         self.assertTrue(self.config_path.is_file())
         run_calls = [c for c in docker_mock.call_args_list if c.args[0][0] == "run"]
         self.assertEqual(len(run_calls), 1)
@@ -228,18 +233,22 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(litellm._state[litellm.LITELLM_CONTAINER]["state"], "ready")
         docker.assert_not_called()
 
-    def test_model_change_recreates_container(self) -> None:
+    def test_model_change_restarts_container_in_place(self) -> None:
+        # The config is bind-mounted: a restart obeys it while keeping the
+        # container's IP. rm+run churned lemonseed-litellm's address on every
+        # model switch and an OWUI chat inside that window died on the dead
+        # address ("Model not found" via an empty registry).
         self.config_path.write_text("old\n", encoding="utf-8")
         running = mock.Mock(returncode=0, stdout="true", stderr="")
         with (
             self._model("m2"),
             mock.patch.object(litellm, "_container_running", return_value=True),
             mock.patch.object(litellm, "_container_exists", return_value=True),
-            mock.patch.object(litellm, "_port_open", return_value=False),
+            mock.patch.object(litellm, "_port_open", return_value=True),
             mock.patch.object(litellm, "_docker", return_value=running) as docker,
         ):
-            # A recent start keeps the grace window open: the only rm must be
-            # the config-change one, not a wedged-container recreate.
+            # A recent start keeps the grace window open: the only docker call
+            # must be the config-change restart, not a wedged-container recreate.
             litellm._state[litellm.LITELLM_CONTAINER] = {
                 "state": "starting",
                 "since": litellm.time.monotonic(),
@@ -247,7 +256,10 @@ class SupervisorTests(unittest.TestCase):
             litellm.supervise_litellm_once()
         self.assertTrue(self.config_path.read_text(encoding="utf-8").startswith("# generated"))
         rm_calls = [c for c in docker.call_args_list if c.args[0][:2] == ["rm", "-f"]]
-        self.assertEqual(len(rm_calls), 1)
+        self.assertEqual(rm_calls, [])
+        restarts = [c for c in docker.call_args_list if c.args[0][0] == "restart"]
+        self.assertEqual(len(restarts), 1)
+        self.assertEqual(restarts[0].args[0][1], litellm.LITELLM_CONTAINER)
 
     def test_unchanged_config_does_not_recreate(self) -> None:
         litellm.write_config(litellm.render_config("m1", filtered_enabled=True))
@@ -283,7 +295,7 @@ class SupervisorTests(unittest.TestCase):
         self.assertIn("mcp_servers: []", without)
         self.assertNotIn("\n  demo:", without)
 
-    def test_module_contribution_change_recreates(self) -> None:
+    def test_module_contribution_change_restarts_in_place(self) -> None:
         # An installed plugin's MCP contribution is a config change, and the
         # proxy obeys the file — the same path a model switch takes.
         litellm.write_config(litellm.render_config("m1", filtered_enabled=True))
@@ -321,7 +333,9 @@ class SupervisorTests(unittest.TestCase):
             mock.patch.object(litellm, "_docker", return_value=running) as docker,
         ):
             litellm.supervise_litellm_once()
-        self.assertEqual(len(rm_calls()), 1)
+        self.assertEqual(rm_calls(), [])
+        restarts = [c for c in docker.call_args_list if c.args[0][0] == "restart"]
+        self.assertEqual(len(restarts), 1)
         self.assertIn("mcp_servers:", self.config_path.read_text(encoding="utf-8"))
 
 

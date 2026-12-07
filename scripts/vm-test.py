@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -317,6 +318,13 @@ def domain_xml(name: str) -> str:
       <model type='virtio'/>
     </interface>
     <console type='pty'><target type='serial' port='0'/></console>
+    <!-- The BM appliance carries a hardware TPM; without one in the test VM
+         the encrypted user-data path (cryptsetup TPM2 token enrollment) is
+         silently skipped and the update-flow bugs it shelters never reproduce.
+         Needs working swtpm on the host (apparmor must allow its state dir). -->
+    <tpm model='tpm-crb'>
+      <backend type='emulator' version='2.0' persistent-state='yes'/>
+    </tpm>
   </devices>
 </domain>"""
 
@@ -325,8 +333,19 @@ def domain_xml(name: str) -> str:
 
 
 def state_write(name: str, ip: str | None) -> None:
+    # Preserve extra facts (e.g. the plain-path console credential) a previous
+    # write stashed under other keys — only domain/ip are positional state.
+    existing: dict = {}
+    if STATE.is_file():
+        try:
+            loaded = json.loads(STATE.read_text())
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            pass
     OUT.mkdir(exist_ok=True)
-    STATE.write_text(json.dumps({"domain": name, "ip": ip}, indent=1))
+    existing.update({"domain": name, "ip": ip})
+    STATE.write_text(json.dumps(existing, indent=1))
 
 
 def state_read() -> dict:
@@ -532,14 +551,33 @@ def step_install(args: argparse.Namespace) -> None:
         if not (OUT / artifacts_dir).is_dir():
             fail(f"{OUT / artifacts_dir} is missing — run make release first")
         artifacts = f"http://{args.artifacts_host}/{artifacts_dir}"
-        code, data = post_json(
-            f"http://{ip}/api/install",
-            {"disk": disk, "preserve_user_data": False, "reset_admin_credentials": False,
-             "channel": "dev", "source_url": artifacts},
-        )
-        # 202 (Accepted) is the installer's own "the install has started" verdict.
+        # The encrypted user-data path is the update flow's blind spot (BM
+        # round 6: an initrd closure bug destroyed an encrypted volume on the
+        # first post-update boot) — so the install step can enroll it: with
+        # --encrypt and a TPM in the VM, the installer enrolls the token and
+        # seeds root from the same hardware password the update step logs in
+        # with. The server ignores encryption when no TPM is present, which
+        # would silently test the wrong path — verify instead.
+        body: dict = {"disk": disk, "preserve_user_data": False,
+                      "reset_admin_credentials": False,
+                      "channel": "dev", "source_url": artifacts}
+        if args.encrypt:
+            if not args.hardware_password:
+                fail("--encrypt needs --hardware-password (it seeds root too)")
+            body["encrypt_user_data"] = True
+            body["hardware_password"] = args.hardware_password
+        code, data = post_json(f"http://{ip}/api/install", body)
+        # 202 (Accepted) is the installer's own "the install has started" verdict,
+        # and its state echoes what was ACCEPTED — encryption silently drops to
+        # False when no TPM is present (server.py:126), which would test the
+        # wrong path without any error, so verify it here.
         if code not in (200, 202):
             fail(f"/api/install -> {code} {data}")
+        if args.encrypt:
+            accepted = (data or {}).get("state") or {}
+            if not accepted.get("encrypt_user_data"):
+                fail("the installer did not accept encryption — is a TPM "
+                     "present? it silently falls back to the plain path")
         log(f"install started (source {artifacts}) — waiting for it to finish")
         deadline = time.monotonic() + 3600
         while time.monotonic() < deadline:
@@ -555,6 +593,12 @@ def step_install(args: argparse.Namespace) -> None:
             time.sleep(10)
         else:
             fail("the install did not finish within an hour")
+    # The plain-path console credential rides the completion state once: stash
+    # it for the update step, which logs in as root with it.
+    cred = (installer_status or {}).get("console_credential") or st_now.get("console_credential")
+    if cred:
+        STATE.write_text(json.dumps({**state_read(), "root_password": cred}, indent=1))
+        log(f"console credential captured into {STATE.name} (shown once by the installer)")
     # The installer's own verdict is "remove the USB, then click Reboot" —
     # and the same applies to us: with the ISO still attached, OVMF's NVRAM
     # boot entry from the first boot wins over our hd-first order and the
@@ -590,6 +634,205 @@ def step_install(args: argparse.Namespace) -> None:
              f"(last status: {st_now})")
     state_write(name, ip)
     log(f"{name} is serving the portal at http://{ip}:80")
+
+
+# ------------------------------------------------- encrypted update flow (M9)
+
+
+def _console_login(name: str, password: str):
+    """Attach to the VM's serial console and sign in as root.
+
+    Encrypted installs seed root from the hardware password (install.py
+    seed_hardware_password), so the same secret that unlocks user data also
+    drives this session. Returns the pexpect child at a verified root prompt.
+
+    Hard rules learned the flaky way: hard-reset with the console already
+    attached (a getty after failed logins rate-limits to silence; ACPI reboot
+    is ignored in GRUB), wait out boot noise (the DHCP spinner's \r repaints
+    swallow keystrokes), type credentials char-by-char, and NEVER decide login
+    success from prompt shape — a stale "Login incorrect" in the buffer looks
+    identical to a fresh one. Verify by running `echo` and matching its unique
+    marker output instead.
+    """
+    import pexpect
+
+    child = pexpect.spawn(
+        "virsh", ["-c", LIBVIRT_URI, "console", name],
+        encoding="utf-8", timeout=120, codec_errors="replace",
+    )
+    try:
+        # A hard reset with the console attached guarantees a fresh getty.
+        subprocess.run(["virsh", "-c", LIBVIRT_URI, "reset", name],
+                       capture_output=True)
+        deadline = time.monotonic() + 300
+        got = False
+        while time.monotonic() < deadline:
+            try:
+                if child.expect([r"lemonseed login:", pexpect.TIMEOUT],
+                                timeout=6) == 0:
+                    got = True
+                    break
+            except Exception:
+                pass
+        if not got:
+            fail(f"no login prompt on {name}'s serial console")
+        # Let the boot noise (DHCP spinner repaints) drain before typing.
+        quiet = 0
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 180:
+            time.sleep(4)
+            r, _, _ = select.select([child.child_fd], [], [], 0.5)
+            quiet = quiet + 1 if not r else 0
+            if quiet >= 2:
+                break
+        child.send("\r")
+        try:
+            child.expect([r"lemonseed login:", pexpect.TIMEOUT], timeout=15)
+        except Exception as exc:
+            fail(f"{name}: prompt did not settle: {exc}")
+        time.sleep(1.5)
+        for ch in "root":
+            child.send(ch); time.sleep(0.12)
+        child.send("\r")
+        i = child.expect([r"Password:", r"[#$] ", pexpect.TIMEOUT], timeout=30)
+        if i == 0:
+            time.sleep(0.8)
+            for ch in password:
+                child.send(ch); time.sleep(0.12)
+            child.send("\r")
+        # Success check by OUTPUT, not prompt shape: only a real shell runs echo.
+        time.sleep(3)
+        marker = f"E2ELOGIN{int(time.time())}"
+        child.sendline(f"echo {marker}-OK")
+        try:
+            child.expect(rf"{marker}-OK", timeout=30)
+        except Exception:
+            fail(f"root login refused on {name} — wrong hardware password? "
+                 f"(no shell marker echoed)")
+    except Exception as exc:  # pexpect EOF/TIMEOUT subclasses of Exception
+        fail(f"console login on {name} failed: {exc}")
+    return child
+
+
+
+def _console_run(child, command: str, timeout: int = 300) -> tuple[int, str]:
+    """Run one shell command over the console; returns (rc, output)."""
+    import pexpect
+
+    marker = f"RC{int(time.time())}::"
+    child.sendline(f"{command}; echo {marker}$?")
+    idx = child.expect([rf"{marker}(\d+)", pexpect.TIMEOUT], timeout=timeout)
+    if idx != 0:
+        fail(f"console command timed out after {timeout}s: {command[:80]}")
+    rc = int(child.match.group(1))
+    return rc, child.before or ""
+
+
+def _console_close(child) -> None:
+    # ^] detaches virsh's console so a later attach starts clean.
+    try:
+        child.send("\x1d")
+        child.close(force=True)
+    except Exception:
+        pass
+
+
+def step_update(args: argparse.Namespace) -> None:
+    """The upgrade-path test the BM round-6 wipe demanded: log in as root on
+    the console of an INSTALLED (optionally encrypted) appliance, plant a
+    sentinel in /var, drive `lemonseed-update apply --url ...` exactly as a
+    release update runs it, and prove after the reboot that the version moved,
+    user data survived, and the volume is still LUKS-encrypted.
+    """
+    import pexpect
+
+    st = state_read()
+    name = args.vmid or str(st.get("domain") or "")
+    ip = st.get("ip")
+    if not name or not ip:
+        fail("no VM to update — create/start/install first (or pass --vmid)")
+    ensure_name_allowed(name)
+    host = Host()
+    dom = host.domain(name)
+    if dom is None or host.state_of(dom) != "running":
+        fail(f"domain {name} is not running")
+
+    hardware_password = args.hardware_password or st.get("root_password")
+    if not hardware_password:
+        fail("--hardware-password required (no plain-path credential in the "
+             "state file either — was the install run with --encrypt?)")
+
+    artifacts_dir = args.artifacts_dir or _newest_release_dir()
+    update_url = f"http://{args.artifacts_host}/{artifacts_dir}"
+    expect_version = args.expect_version or re.sub(r"^.*?-", "", artifacts_dir)
+    log(f"updating {name} -> {update_url} (expect version {expect_version})")
+
+    child = _console_login(name, hardware_password)
+    # Pre-flight on the running system: this is the state the update must
+    # preserve — an encrypted user-data volume and a writable /var. The test
+    # VM's disk target is fixed (domain_xml uses vda), so /dev/vda4 is the
+    # user-data partition by construction.
+    rc, _ = _console_run(child, "cryptsetup isLuks /dev/vda4")
+    luks_before = rc == 0
+    log(f"LUKS before update: {'yes' if luks_before else 'no'}")
+    sentinel = f"update-e2e {time.strftime('%Y-%m-%dT%H:%M:%S')}"
+    rc, _ = _console_run(
+        child,
+        f"echo '{sentinel}' > /var/lib/lemonseed/update-e2e-sentinel && sync",
+    )
+    if rc != 0:
+        fail("could not write the sentinel to /var — user data is not mounted")
+    log(f"sentinel planted: {sentinel}")
+
+    # Sync on a fresh prompt before the long command: a sendline typed while
+    # output is still pending gets eaten by the console (round-8, twice).
+    _console_run(child, "true", timeout=30)
+    child.sendline(
+        f"lemonseed-update apply --url {update_url} --reboot"
+    )
+    # The updater's own success line (cmd_apply) precedes the reboot it issues.
+    idx = child.expect(
+        [r"pending boot_once=.*; reboot to try", "UpdateError", r"error:?"],
+        timeout=1800,
+    )
+    if idx != 0:
+        fail(f"lemonseed-update apply did not arm a slot (console said: "
+             f"{child.after if isinstance(child.after, str) else 'EOF'})")
+    log("update armed — the VM is rebooting into the new release")
+    _console_close(child)
+
+    # Wait for the control plane to answer at the NEW version. The installer
+    # role also answers /api/status during a bad boot, so assert both.
+    deadline = time.monotonic() + 900
+    last: dict = {}
+    while time.monotonic() < deadline:
+        code, data = curl(f"http://{ip}/api/status", timeout=8)
+        if code == 200 and isinstance(data, dict):
+            last = data
+            if (data.get("role") == "control-plane"
+                    and str(data.get("version")) == expect_version):
+                break
+        time.sleep(5)
+    else:
+        fail(f"the updated image never reported version {expect_version} "
+             f"on {ip} (last status: {last})")
+    log(f"version is {last.get('version')} — update took effect")
+
+    # Survival proof, on the console of the updated system.
+    child = _console_login(name, hardware_password)
+    rc, out = _console_run(child, "cat /var/lib/lemonseed/update-e2e-sentinel")
+    if rc != 0 or sentinel not in (out or ""):
+        fail(f"the /var sentinel did not survive the update "
+             f"(rc={rc}, got: {out!r}) — this is the BM round-6 data-loss class")
+    log("OK: user data survived the update (sentinel intact)")
+    if luks_before:
+        rc, _ = _console_run(child, "cryptsetup isLuks /dev/vda4")
+        if rc != 0:
+            fail("the user-data volume is no longer LUKS after the update — "
+                 "it was re-provisioned in plain text (data-loss class)")
+        log("OK: the user-data volume is still LUKS-encrypted")
+    _console_close(child)
+    log(f"PASS: encrypted update flow {name}: version -> {expect_version}, data preserved")
 
 
 def step_smoke(_args: argparse.Namespace) -> None:
@@ -755,14 +998,32 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    def common(p: argparse.ArgumentParser) -> None:
+    def common(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
         p.add_argument("--artifacts-host", default=None, help="host:port serving the artifacts for the install")
         p.add_argument("--artifacts-dir", default=None, help="the release set's dir name (e.g. release-20261114.01)")
         p.add_argument("--vmid", default=None, help="the domain name to act on (start/delete; defaults to the state file)")
+        return p
 
     common(ap)
     for name in ("status", "create", "start", "install", "smoke", "delete"):
-        common(sub.add_parser(name))
+        p = common(sub.add_parser(name))
+        if name == "install":
+            # Encryption is a fresh-install choice; the update step reuses the
+            # same hardware password (it seeds root on encrypted installs).
+            p.add_argument("--encrypt", action="store_true",
+                           help="enroll an encrypted user-data volume (needs a TPM)")
+            p.add_argument("--hardware-password", default=None,
+                           help="required with --encrypt; seeds root too")
+    update_p = sub.add_parser(
+        "update",
+        help="drive lemonseed-update over the console and prove data survives")
+    common(update_p)
+    update_p.add_argument("--hardware-password", default=None,
+                          help="the install's hardware password; omitted = use "
+                               "the plain-path console credential from the state file")
+    update_p.add_argument("--expect-version", default=None,
+                          help="assert /api/status reports this version after "
+                               "the reboot (default: derived from --artifacts-dir)")
     probe = sub.add_parser("mdns-probe", help="test mDNS advertising on the NAT bridge")
     probe.add_argument("--iface", default=None, help=f"the interface to multicast on (default {MDNS_IFACE})")
     probe.add_argument("--name", default=None, help=f"the mDNS name to query (default {INSTALLER_MDNS})")
@@ -773,6 +1034,7 @@ def main() -> None:
         "create": step_create,
         "start": step_start,
         "install": step_install,
+        "update": step_update,
         "smoke": step_smoke,
         "delete": step_delete,
         "mdns-probe": step_mdns_probe,

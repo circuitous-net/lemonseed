@@ -13,9 +13,15 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+
+def _log(message: str) -> None:
+    """Installer-journal breadcrumbs (grep 'preserve unavailable' later)."""
+    print(f"lemonseed-disks: {message}", file=sys.stderr, flush=True)
 
 SYS_BLOCK = Path("/sys/block")
 LVM_PARTTYPE = "e6d6d379-f507-44c2-a33c-2081b433ad87"
@@ -108,8 +114,22 @@ def luks_token_unlock(part: str) -> bool:
     the volume. A failed trial (TPM absent, replaced, erased, PCR drift) is
     what sends the options page after the Hardware password (§4.3).
     """
-    # --token-only, not --tpm2-device: the latter is a systemd-cryptsetup
-    # option and plain cryptsetup refuses it (round-4 bare-metal finding).
+    try:
+        opened = _luks_token_open(part)
+    except OSError:
+        return False
+    _close_mapper(TRIAL_MAPPER)
+    return opened
+
+
+def _luks_token_open(part: str) -> bool:
+    """Open ``part`` via its TPM token and LEAVE it open (caller closes).
+
+    The PV inside a LUKS container only exists while a mapper is up, so the
+    preserve inspection needs the container open across vgchange/lvs/mount;
+    closing on return is what made BM round-5 read a healthy volume as
+    "VG appliance has no logical volume user-data".
+    """
     try:
         proc = subprocess.run(
             ["cryptsetup", "open", "--token-only", part, TRIAL_MAPPER],
@@ -121,7 +141,6 @@ def luks_token_unlock(part: str) -> bool:
     if proc.returncode != 0:
         _close_mapper(TRIAL_MAPPER)
         return False
-    _close_mapper(TRIAL_MAPPER)
     return True
 
 
@@ -340,21 +359,28 @@ def _run_text(args: list[str]) -> str:
         return ""
 
 
-def _preservable_user_data(node: dict[str, Any]) -> dict[str, Any] | None:
-    """Return a privacy-safe summary only for positively identified M4.1+ storage.
+def _preservable_user_data(
+    node: dict[str, Any],
+) -> tuple[dict[str, Any] | None, str]:
+    """Return (privacy-safe summary | None, why-it-was-not-offered).
 
     A bare LVM PV or generic label must never expose the preserve switch.
+    The reason string is what makes a greyed-out radio diagnosable from the
+    installer logs — every rejection path names the check that failed.
     """
+    found_partlabel = False
     for part in _walk_partitions(node):
         part_path = part.get("path") or ""
         part_label = (part.get("partlabel") or "").strip()
         part_type = (part.get("parttype") or "").lower()
-        if (
-            not part_path
-            or part_label != STORAGE_PARTLABEL
-            or not part_type.startswith(LVM_PARTTYPE)
-        ):
+        if not part_path or part_label != STORAGE_PARTLABEL:
             continue
+        found_partlabel = True
+        if not part_type.startswith(LVM_PARTTYPE):
+            return None, (
+                f"{STORAGE_PARTLABEL} partition {part_path} has partition type "
+                f"'{part.get('parttype')}', expected LVM {LVM_PARTTYPE}"
+            )
 
         size = int(part.get("size") or 0)
         # P7: the PV may now live inside a LUKS2 container (§4.3). Preserve
@@ -368,25 +394,41 @@ def _preservable_user_data(node: dict[str, Any]) -> dict[str, Any] | None:
         # preserve greyed out — we could not examine the contents to know a
         # Lemonseed install is even there.
         luks = is_luks(part_path)
+        mapper_open = False
         if luks:
-            if not luks_token_unlock(part_path):
-                if luks_label(part_path) != LUKS_LABEL:
-                    return None
+            if luks_token_unlock(part_path):
+                # BM round-5 finding: the PV lives INSIDE the container, so it
+                # only exists while a mapper is open. The trial-unlock closes
+                # it; to inspect we must actually unlock and STAY unlocked —
+                # the finally below deactivates the VG and closes the mapper.
+                if not _luks_token_open(part_path):
+                    return None, f"{part_path} TPM token worked but re-open failed"
+                mapper_open = True
+            else:
+                label = luks_label(part_path)
+                if label != LUKS_LABEL:
+                    return None, (
+                        f"{part_path} is a locked LUKS2 container labelled "
+                        f"'{label or '(none)'}', expected '{LUKS_LABEL}'"
+                    )
                 return {
                     "storage_uuid": None,
                     "size_bytes": size,
                     "luks": True,
                     "locked": True,
-                }
+                }, ""
         else:
             pv = _run_text(
                 ["pvs", "--noheadings", "--separator=|", "-o", "pv_name,vg_name,vg_tags", part_path]
             )
             fields = [field.strip() for field in pv.split("|")]
             if len(fields) != 3 or Path(fields[0]).resolve() != Path(part_path).resolve():
-                continue
+                return None, f"{part_path} is not an LVM physical volume"
             if fields[1] != VG_NAME or STORAGE_TAG not in fields[2].split(","):
-                continue
+                return None, (
+                    f"{part_path} PV belongs to VG '{fields[1]}' with tags "
+                    f"'{fields[2]}', expected VG '{VG_NAME}' tagged '{STORAGE_TAG}'"
+                )
 
         # Activating the verified target briefly lets us validate the LV,
         # filesystem and top-level btrfs identity. Always deactivate again.
@@ -394,10 +436,12 @@ def _preservable_user_data(node: dict[str, Any]) -> dict[str, Any] | None:
         try:
             lv_path = _run_text(["lvs", "--noheadings", "-o", "lv_path", f"{VG_NAME}/{LV_NAME}"])
             if not lv_path:
-                continue
+                return None, f"VG {VG_NAME} has no logical volume {LV_NAME}"
             label = _run_text(["blkid", "-o", "value", "-s", "LABEL", lv_path])
             if label != STORAGE_PARTLABEL:
-                continue
+                return None, (
+                    f"{lv_path} filesystem label is '{label}', expected '{STORAGE_PARTLABEL}'"
+                )
             with tempfile.TemporaryDirectory(prefix="lemonseed-inspect-") as mountpoint:
                 mounted = subprocess.run(
                     ["mount", "-t", "btrfs", "-o", "ro,subvolid=5", lv_path, mountpoint],
@@ -405,16 +449,18 @@ def _preservable_user_data(node: dict[str, Any]) -> dict[str, Any] | None:
                     capture_output=True,
                 ).returncode == 0
                 if not mounted:
-                    continue
+                    return None, f"{lv_path} could not be mounted read-only for inspection"
                 try:
                     root = Path(mountpoint)
                     if not (root / "@etc").is_dir() or not (root / "@var").is_dir():
-                        continue
+                        return None, (
+                            f"{lv_path} has no @etc/@var subvolumes — not a Lemonseed volume"
+                        )
                     identity_path = root / STORAGE_IDENTITY
                     try:
                         identity = json.loads(identity_path.read_text(encoding="utf-8"))
                     except (OSError, json.JSONDecodeError):
-                        continue
+                        return None, f"{identity_path} is missing or unreadable"
                 finally:
                     subprocess.run(["umount", mountpoint], check=False, capture_output=True)
 
@@ -428,12 +474,21 @@ def _preservable_user_data(node: dict[str, Any]) -> dict[str, Any] | None:
                     "size_bytes": size,
                     "luks": luks,
                     "locked": False,
-                }
+                }, ""
+            return None, (
+                f"{identity_path} carries format='{identity.get('format')}', "
+                "not a recognized Lemonseed storage identity"
+            )
         finally:
             subprocess.run(["vgchange", "-an", VG_NAME], check=False, capture_output=True)
-            if luks:
+            if luks and mapper_open:
                 _close_mapper(TRIAL_MAPPER)
-    return None
+    if found_partlabel:
+        return None, (
+            f"a {STORAGE_PARTLABEL} partition exists but did not pass verification "
+            "(see earlier reason)"
+        )
+    return None, f"no partition labelled {STORAGE_PARTLABEL} on this disk"
 
 
 def list_candidate_disks() -> list[dict[str, Any]]:
@@ -469,7 +524,11 @@ def list_candidate_disks() -> list[dict[str, Any]]:
             reasons.append("too-small")
 
         hints = _child_hints(node)
-        preserved = _preservable_user_data(node) if eligible else None
+        preserved, preserve_reason = (
+            _preservable_user_data(node) if eligible else (None, "disk is ineligible")
+        )
+        if not preserved and eligible:
+            _log(f"{name}: preserve unavailable — {preserve_reason}")
         disks.append(
             {
                 "name": name,
@@ -484,6 +543,7 @@ def list_candidate_disks() -> list[dict[str, Any]]:
                 "existing_os": hints["existing_os"],
                 "partition_summary": hints,
                 "preservable_user_data": preserved,
+                "preserve_unavailable_reason": preserve_reason if not preserved else None,
             }
         )
 

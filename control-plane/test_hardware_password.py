@@ -162,13 +162,79 @@ class AdoptionTests(unittest.TestCase):
         set_meta.assert_called_once()
         self.assertTrue(self.bootstrap.exists())
 
+
     def test_reveal_degrades_to_not_stored_without_the_plaintext(self) -> None:
         self.assertEqual(hwp.reveal(), None)
         self.assertEqual(self.db_rows, {})
 
+
+
+
     def test_reveal_adopts_lazily(self) -> None:
         self.bootstrap.write_text("apple-bacon-chard-date\n", encoding="utf-8")
         self.assertEqual(hwp.reveal(), "apple-bacon-chard-date")
+
+class EspConsoleHashTests(unittest.TestCase):
+    """The plain-path console credential (M9 round-8): the installer seeds a
+    $6$ hash on the ESP; adoption materializes it into root-password-hash and
+    /etc/shadow when no bootstrap exists."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        self.esp = root / "esp"
+        (self.esp / "grub").mkdir(parents=True)
+        self.root_hash = root / "root-password-hash"
+        self.shadow = root / "shadow"
+        self.shadow.write_text("root:!:1::::\n", encoding="utf-8")
+        self._patches = [
+            mock.patch.object(hwp, "ROOT_HASH_FILE", self.root_hash),
+            mock.patch.object(hwp, "SHADOW_FILE", self.shadow),
+            # No bootstrap at all on a plain-path box.
+            mock.patch.object(hwp, "BOOTSTRAP_FILE", root / "hardware-password"),
+        ]
+        for patch in self._patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_esp_hash_is_adopted_into_root_hash_and_shadow(self) -> None:
+        (self.esp / "grub" / "root-password-hash").write_text(
+            "$6$salt$knownhashvalue\n", encoding="utf-8"
+        )
+        self.assertTrue(hwp._adopt_esp_console_hash(esp_dir=self.esp))
+        self.assertEqual(self.root_hash.read_text().strip(),
+                         "$6$salt$knownhashvalue")
+        # The hash reached /etc/shadow: boot 1's console works immediately.
+        self.assertEqual(
+            self.shadow.read_text().splitlines()[0].split(":")[1],
+            "$6$salt$knownhashvalue",
+        )
+
+    def test_no_esp_file_is_a_noop(self) -> None:
+        self.assertFalse(hwp._adopt_esp_console_hash(esp_dir=self.esp))
+        self.assertFalse(self.root_hash.exists())
+        self.assertIn("root:!", self.shadow.read_text())
+
+    def test_an_already_adopted_box_never_touches_the_shadow(self) -> None:
+        # The encrypted path adopted first: its root hash wins, the ESP file
+        # (stale or from a prior plain install) must not override it.
+        self.root_hash.write_text("$6$existing$hash\n", encoding="utf-8")
+        (self.esp / "grub" / "root-password-hash").write_text(
+            "$6$salt$knownhashvalue\n", encoding="utf-8"
+        )
+        self.assertFalse(hwp._adopt_esp_console_hash(esp_dir=self.esp))
+        self.assertEqual(self.root_hash.read_text().strip(),
+                         "$6$existing$hash")
+        self.assertIn("root:!", self.shadow.read_text())
+
+    def test_a_non_dollar_six_file_is_refused(self) -> None:
+        (self.esp / "grub" / "root-password-hash").write_text(
+            "not-a-hash\n", encoding="utf-8"
+        )
+        self.assertFalse(hwp._adopt_esp_console_hash(esp_dir=self.esp))
+        self.assertFalse(self.root_hash.exists())
+
 
 
 class ShadowEditTests(unittest.TestCase):

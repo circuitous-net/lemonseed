@@ -22,7 +22,7 @@ from hardware import (
     lemonade_api_key,
     persist_hardware,
 )
-from health import probe_gpu_readiness
+from health import model_weights_resident, probe_gpu_readiness
 from lemond_client import get_client
 from model_store import ensure_model_space
 
@@ -578,6 +578,49 @@ def _record_load_failure(model_id: str) -> int:
 def _record_verify_success(model_id: str) -> None:
     with _verify_failures_lock:
         _verify_failures.pop(model_id, None)
+    with _lemond_restart_lock:
+        _lemond_restarted.discard(model_id)
+
+
+# Set(model_id) of lemond restarts already spent this failure cycle. A
+# daemon restart is the deepest repair we attempt before giving up, so it
+# must not loop; a full verify success resets the budget for next time.
+_lemond_restarted: set[str] = set()
+_lemond_restart_lock = threading.Lock()
+
+
+def _escalate_lemond_restart(model_id: str) -> bool:
+    """Restart lemond once when in-place repairs cannot clear a load fault.
+
+    Re-issuing loads spawns a fresh llama.cpp child, but some faults live in
+    the daemon's own context rather than the child's — e.g. DevicePolicy=closed
+    resolves its cgroup device program at unit start, and if that ran before
+    udev processed /dev/nvidia-uvm every cuInit fails with EPERM until the
+    unit restarts (observed as the silent-CPU-fallback flake under vfio).
+    Returns True when a restart happened: the caller may keep retrying.
+    """
+    with _lemond_restart_lock:
+        if model_id in _lemond_restarted:
+            return False
+        _lemond_restarted.add(model_id)
+    try:
+        proc = subprocess.run(
+            ["systemctl", "restart", "lemond.service"],
+            check=False, capture_output=True, timeout=90,
+        )
+        ok = proc.returncode == 0
+    except OSError:
+        ok = False
+    if ok:
+        # The fresh daemon has no models loaded; the next prepare pass starts
+        # clean. Reset consecutive-failure accounting for this cycle.
+        with _verify_failures_lock:
+            _verify_failures.pop(model_id, None)
+        print(
+            f"chat-ready: restarting lemond to clear a persistent {model_id} load fault",
+            flush=True,
+        )
+    return ok
 
 
 def _verify_completion(model_id: str) -> tuple[bool, str]:
@@ -741,9 +784,18 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
         workflow = "Downloading the Large Language Model"
 
         # File state alone is not enough — lemond forgets loads across restart.
+        repair_residency = False
         if not force and _model_is_loaded(model_id) and (user_chosen or not _auto_plan_stale(hardware)):
             ok, detail = _verify_completion(model_id)
-            if ok:
+            resident, vram_detail = True, ""
+            load_backend_now = select_backend(hardware)
+            if ok and load_backend_now != "cpu":
+                # Continuous health: a model that verified earlier can silently
+                # fall back to CPU at any point afterwards (the CUDA-init flake).
+                # Repair by evicting + re-issuing the load below; the full pass's
+                # own residency gate counts consecutive failures and escalates.
+                resident, vram_detail = model_weights_resident(hardware.get("gpus"))
+            if ok and resident:
                 _record_verify_success(model_id)
                 payload = _progress_payload(
                     state="ready",
@@ -760,7 +812,15 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                 )
                 write_chat_ready(payload)
                 return payload
-            print(f"chat-ready verify retry: {detail}", flush=True)
+            if not ok:
+                print(f"chat-ready verify retry: {detail}", flush=True)
+            else:
+                repair_residency = True
+                print(
+                    f"chat-ready: {model_id} is serving from CPU ({vram_detail}); "
+                    "reloading onto the GPU",
+                    flush=True,
+                )
 
         # Weights outlive lemond's load table, so consult the catalog before
         # announcing a download: a cached model only needs to be loaded.
@@ -834,7 +894,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                     if _was_pull_cancelled():
                         raise RuntimeError("pull cancelled (model switched)")
                     failures = _record_load_failure(model_id)
-                    if failures >= _MAX_VERIFY_FAILURES:
+                    if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
                         _mark_gave_up(model_id, href)
                     raise RuntimeError(f"lemonade pull failed: {detail or pull.returncode}")
                 # The user may have switched model while the pull was in flight and
@@ -871,6 +931,17 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             # first — lemond refuses a new pinned load while one is resident.
             _prepare_phase = "load"
             _unload_other_models(model_id)
+            if repair_residency:
+                # lemond treats re-loading the same id as a no-op while it is
+                # resident; evicting it forces a fresh llama-server spawn,
+                # which is what re-runs CUDA init.
+                result = _run_lemonade(["unload", model_id], timeout=300)
+                if result.returncode != 0:
+                    detail = (result.stderr or result.stdout or "").strip()[:300]
+                    print(
+                        f"chat-ready residency unload {model_id}: {detail or result.returncode}",
+                        flush=True,
+                    )
 
             load_backend = select_backend(hardware)
             # Not pinned: lemond restores pinned models at startup, which
@@ -922,17 +993,32 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             if load.returncode != 0:
                 detail = (load.stderr or load.stdout or "").strip()[:500]
                 failures = _record_load_failure(model_id)
-                if failures >= _MAX_VERIFY_FAILURES:
+                if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
                     _mark_gave_up(model_id, href)
                 raise RuntimeError(f"lemonade load failed: {detail or load.returncode}")
 
             if not _model_is_loaded(model_id):
                 failures = _record_load_failure(model_id)
-                if failures >= _MAX_VERIFY_FAILURES:
+                if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
                     _mark_gave_up(model_id, href)
                 raise RuntimeError(
                     f"lemonade load returned success but {model_id} is not in /v1/health"
                 )
+
+            # Residency gate: lemond reports success while llama.cpp silently
+            # serves from CPU (the CUDA-init flake under vfio — no kernel log,
+            # no non-zero exit). Re-issue the load so a fresh spawn re-runs
+            # CUDA init; the consecutive-failure cap escalates a persistent
+            # flake into a visible error instead of an invisible 20× slowdown.
+            if load_backend != "cpu":
+                resident, vram_detail = model_weights_resident(hardware.get("gpus"))
+                if not resident:
+                    failures = _record_load_failure(model_id)
+                    if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
+                        _mark_gave_up(model_id, href)
+                    raise RuntimeError(
+                        f"{display} loaded but is serving from CPU ({vram_detail}); retrying"
+                    )
 
             # The load command has returned and the model is serving: a reboot
             # from here on ruins nothing, so the phase clears before the read-only
@@ -967,6 +1053,11 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                         f"({detail}). Try a different model family in Settings."
                     )
                 raise RuntimeError(f"model verification failed: {detail}")
+
+            # Full success (loaded, resident, serving): the consecutive-failure
+            # counters only exist to cap retries — clear them so a later,
+            # unrelated failure starts its count from zero.
+            _record_verify_success(model_id)
 
             payload = _progress_payload(
                 state="ready",

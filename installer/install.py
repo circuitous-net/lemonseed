@@ -28,6 +28,7 @@ from typing import Any
 # installer and the in-place updater never carry two verifiers (SIGNING.md §5).
 import lemonseed_artifacts
 import lemonseed_verify
+import sha512crypt
 from disks import (
     is_luks,
     list_candidate_disks,
@@ -113,6 +114,13 @@ RELEASE_SCRIPT = LEMONSEED_ROOT / "disk-release.sh"
 GRUB_CFG = LEMONSEED_ROOT / "grub.cfg"
 AB_HELPER = LEMONSEED_ROOT / "lemonseed-ab.sh"
 AMDGPU_KERNEL_PARAMS = LEMONSEED_ROOT / "amdgpu-kernel-params.sh"
+# The plain-path console credential (§5): an unencrypted install cannot store
+# the Hardware password anywhere safe, but a box with no root console at all
+# is unrecoverable without KVM — against the product's core principle. The
+# installer generates a separate one-time credential, shows it once on the
+# completion screen, and persists only its $6$ hash on the ESP (grub/), where
+# the control plane finds it at first boot and materializes root-password-hash.
+CONSOLE_CREDENTIAL_HASH_REL = "grub/root-password-hash"
 
 
 class InstallError(Exception):
@@ -1206,6 +1214,7 @@ def seed_esp(
     channel: str = "stable",
     version: str = "unknown",
     hardware_pbkdf2: str = "",
+    root_hash: str = "",
 ) -> None:
     esp = wait_part(disk, "ESP")
     ESP_MOUNT.mkdir(parents=True, exist_ok=True)
@@ -1277,6 +1286,13 @@ def seed_esp(
             # sources this file, so the updater never needs the plaintext and
             # the file survives A/B updates untouched.
             write_hardware_params(grub_dir, hardware_pbkdf2)
+        if root_hash:
+            # The plain-path console credential's $6$ hash (§5): only a hash,
+            # and the CP adopts it into /var/lib/lemonseed/root-password-hash
+            # (+ /etc/shadow) at first boot. Same posture as the GRUB PBKDF2 —
+            # a brute-forceable hash, never a plaintext secret.
+            (grub_dir / "root-password-hash").write_text(root_hash + "\n",
+                                                          encoding="utf-8")
 
         # APU iGPU shared memory: write the ttm GRUB stub to the target
         # ESP so the first appliance boot already has the correct GPU/CPU
@@ -1436,6 +1452,8 @@ def run_install(
     # install starts — token first, then the Hardware password the options
     # page collected; a wrong one is refused before the disk is touched.
     luks_mode = ""
+    console_hash = ""
+    console_credential = ""
     if preserve_user_data:
         luks_mode = _validate_preserved_luks(disk_path, hardware_password)
     partition_disk(disk_path, progress, preserve_user_data=preserve_user_data)
@@ -1458,6 +1476,15 @@ def run_install(
         hardware_pbkdf2 = make_hardware_pbkdf2(password)
         if encrypt_user_data:
             prepare_encrypted_user_data(disk_path, password, progress)
+        else:
+            # Plain path: the Hardware password itself is deliberately NOT
+            # persisted on an unencrypted filesystem — root gets a separate
+            # one-time console credential instead (shown at completion; only
+            # its $6$ hash lands on the ESP). Without it a plain box has no
+            # console identity whatsoever: root locked, portal not yet set
+            # up, no way back in without KVM (M9 round-8 e2e).
+            console_credential = hardware_password or generate_hardware_password()
+            console_hash = sha512crypt.hash_password(console_credential)
     root_a = wait_part(disk_path, "root-a")
     _progress(progress, phase="write", message="Writing system image to root-a", progress=58)
     write_raw(files["root.squashfs"], root_a, progress, 58, 84)
@@ -1470,6 +1497,7 @@ def run_install(
         channel=persist_channel,
         version=version,
         hardware_pbkdf2=hardware_pbkdf2,
+        root_hash=console_hash if not encrypt_user_data else "",
     )
     # The slot-version registry seeds the rollback verb and the boot-menu
     # labels (M8 P6, D30): slot a is the release just installed. Best-effort —
@@ -1539,5 +1567,9 @@ def run_install(
         ),
         progress=100,
         can_reboot=True,
+        # Shown once on the completion screen (§5): the plain-path console
+        # credential. The encrypted path's Hardware password was already
+        # presented on the options page and needs no second reveal.
+        **({"console_credential": console_credential} if console_credential else {}),
         version=version,
     )

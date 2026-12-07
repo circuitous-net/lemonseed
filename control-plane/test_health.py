@@ -334,5 +334,105 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class _FakeSysfsCard:
+    """Stands in for a /sys/class/drm/cardN dir: card / 'device' / counter."""
+
+    def __init__(self, files: dict) -> None:
+        self._files = files
+
+    class _DeviceDir:
+        def __init__(self, files: dict) -> None:
+            self._files = files
+
+        def __truediv__(self, name: object):
+            holder = self
+            value = self._files[str(name)]
+
+            class _File:
+                def read_text(self, encoding: str | None = None) -> str:
+                    return value
+
+            del holder
+            return _File()
+
+    def __truediv__(self, name: object):
+        assert str(name) == "device"
+        return _FakeSysfsCard._DeviceDir(self._files)
+
+
+class ModelWeightsResidentTests(unittest.TestCase):
+    """The silent-CPU-fallback detector: vendor readings, floor, vacuous cases."""
+
+    def test_no_dgpu_is_vacuously_resident(self):
+        ok, detail = health.model_weights_resident([])
+        self.assertTrue(ok)
+        self.assertIn("no dGPU", detail)
+
+    def test_nvidia_above_floor_passes(self):
+        with mock.patch.object(health, "_read_vram_mib", return_value=2900) as rd:
+            ok, _detail = health.model_weights_resident(
+                [{"vendor": "nvidia"}], threshold_mib=2048)
+        self.assertTrue(ok)
+        rd.assert_called_once_with("nvidia", mock.ANY)
+
+    def test_nvidia_single_digit_mib_is_the_fallback_signature(self):
+        with mock.patch.object(health, "_read_vram_mib", return_value=1):
+            ok, detail = health.model_weights_resident([{"vendor": "nvidia"}])
+        self.assertFalse(ok)
+        self.assertIn("1 MiB", detail)
+
+    def test_unreadable_reading_fails_closed(self):
+        with mock.patch.object(health, "_read_vram_mib", return_value=None):
+            ok, detail = health.model_weights_resident([{"vendor": "nvidia"}])
+        self.assertFalse(ok)
+        self.assertIn("unreadable", detail)
+
+    def test_amd_reading_via_sysfs_seam(self):
+        with mock.patch.object(health, "_read_vram_mib", return_value=3126) as rd:
+            ok, _detail = health.model_weights_resident([{"vendor": "amd"}])
+        self.assertTrue(ok)
+        rd.assert_called_once_with("amd", mock.ANY)
+
+    def test_nvidia_smip_parsing_takes_max_across_gpus(self):
+        with mock.patch.object(health.subprocess, "check_output",
+                               return_value="1\n2900\n"):
+            self.assertEqual(health._nvidia_vram_used_mib(2.0), 2900)
+
+    def test_amd_apu_weights_in_gtt_count_as_resident(self):
+        """Strix Halo: the dedicated carve never moves; GTT holds the weights.
+
+        Regression for the first bare-metal pass — vram_used stayed at
+        456 MiB (display carve) while a loaded model served fine, so the
+        gate evicted and reloaded in a loop.
+        """
+        files = {
+            "vendor": "0x1002\n",
+            "mem_info_vram_used": "478150656\n",   # ~456 MiB carve usage
+            "mem_info_gtt_used": "21474836480\n",  # ~20 GiB of weights
+        }
+        card = _FakeSysfsCard(files)
+        with mock.patch.object(health.Path, "glob", return_value=[card]):
+            reading = health._amdgpu_vram_used_mib()
+        self.assertGreaterEqual(reading or 0, 2048)
+
+    def test_amd_dgpu_small_gtt_still_reads_carve_usage(self):
+        """dGPU path unchanged: carve usage dominates, GTT is a small addend."""
+        files = {
+            "vendor": "0x1002\n",
+            "mem_info_vram_used": "3276007301\n",  # ~3.05 GiB weights
+            "mem_info_gtt_used": "49344512\n",     # ~47 MiB
+        }
+        card = _FakeSysfsCard(files)
+        with mock.patch.object(health.Path, "glob", return_value=[card]):
+            reading = health._amdgpu_vram_used_mib()
+        self.assertGreaterEqual(reading or 0, 3000)
+        self.assertLess((reading or 0), 3300)
+
+    def test_nvidia_smip_failure_returns_none(self):
+        with mock.patch.object(health.subprocess, "check_output",
+                               side_effect=OSError("no nvidia-smi")):
+            self.assertIsNone(health._nvidia_vram_used_mib(2.0))
+
+
 if __name__ == "__main__":
     unittest.main()

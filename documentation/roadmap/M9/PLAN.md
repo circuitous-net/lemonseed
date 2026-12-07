@@ -383,6 +383,15 @@ verifies catalog checkpoints against the pinned release before an image ships.
 The engine bump and the catalog refresh are one cut: the refresh derives from
 the pinned release, so bumping the pin and refreshing the catalog land together.
 
+> **As built (round-8, 2026-12-06):** the hand-maintained catalog picked up the
+> new generation — `Qwen3.8-27B-GGUF` added as the family's large model
+> (replacing `Qwen3.6-35B-A3B-GGUF`, which is dropped) and a new **Meta Muse
+> Glimmer** family (`Muse-Glimmer-30B-GGUF`, agentic multimodal 30B, Apache-2.0)
+> added with checkpoints and weights verified against Hugging Face. Standing
+> rule recorded in the lemonade-platform skill: on every lemonade-server
+> upgrade, review `models.json` against what the new release ships and update
+> the family-count assertions in `test_control_plane.py`.
+
 ### Proposal — three sub-phases
 
 - **P5.1 Engine bump + API re-baseline.** Bump the nix-amd-ai flake pin (or
@@ -564,6 +573,21 @@ checkpoint is BM-4.)*
 - `BACKLOG.md`: `[M9]` items leave as they land; Hermes' multi-instance framework
   extension lands as a design note; the swtpm installer harness and Lanzaboote remain
   `[BL]`.
+- **Bare-metal rounds 6–8 (2026-12, post-.06):** bare-metal testing surfaced and
+  fixed three defects, each now covered by a regression test or E2E assertion.
+  *(R6)* the stage-1 initrd shipped a cryptsetup wrapper on the provisioner's
+  PATH but not in `boot.initrd.systemd.storePaths`, so every provisioner
+  cryptsetup call failed with 127 and an **encrypted** user-data volume was read
+  as blank and destroyed by `pvcreate -ff` — fixed by adding the wrapper to
+  storePaths plus a blkid signature guard that refuses re-provisioning over any
+  existing signature. *(R7)* updates were only ever exercised loopback; the VM
+  harness gained a full **upgrade-path E2E** (`vm-test.py install --encrypt` →
+  `update`, TPM domains via swtpm, sentinel + LUKS assertions) which requires
+  signed release sets — documented in TESTING.md ("D+"). *(R8)* unencrypted
+  installs had no console identity at all (root locked, nothing persisted); the
+  installer now generates a one-time **console credential** shown once at
+  completion, persists only its `$6$` hash on the ESP for CP adoption, and the
+  harness uses it to drive updates. ARCHITECTURE §3.7/§4 record both behaviors.
 
 ---
 

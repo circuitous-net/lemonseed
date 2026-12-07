@@ -110,3 +110,7 @@ All entries should be tagged with [BL] for Backlog (no milestone assigned) or [M
 - **Hardware diagnostics boot option:** Provide some kind of hardware diagnostic boot target at the GRUB menu; this could be as simple
   as memtest86+, or it could be something that boots into a real Linux kernel and runs more expansive hardware tests. Useful for users
   who are experiencing hardware instability problems. GPU health tests would be amazing if possible. **[BL]**
+- **Hardware monitoring:** Monitor the machine for common hardware problems,
+  such as fan failures, HDD/SSD failures, CPU faults & recoverable MCEs, etc.
+- **Lightweight installer:** Rebuild the installer on a busybox platform so
+  that it isn't a 1.2GB monster download.

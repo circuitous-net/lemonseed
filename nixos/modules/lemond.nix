@@ -41,44 +41,38 @@ let
   enableCuda = cfg.llamacppBackend == "cuda" || cfg.llamacppBackend == "auto";
   enableVulkan = cfg.llamacppBackend == "vulkan" || cfg.llamacppBackend == "auto";
 
-  # llama.cpp MUST track the version Lemonade 11.5.2 is built and pinned
-  # against (b10273, per the lemonade package's backend_versions.json). An
-  # independent older build breaks on new GGUF architectures (first casualty:
-  # "eagle3" in newer GPT-OSS GGUFs, absent from b9190) and on multi-slot
-  # server bugs (b9190's common_context_seq_rm aborts on lemond's
-  # update_slots path — NVIDIA crash loop). These packages are built against
-  # nix-amd-ai's pinned nixpkgs (the same one lemonadePackage uses) and carry
-  # their patches (e.g. the RDNA3.5 numerics fix from llama.cpp#28211).
+  # The llama.cpp builds we ship MUST match what the pinned Lemonade engine
+  # expects. The engine's own backend_versions.json (in lemonade-sdk/lemonade,
+  # at the tag nix-amd-ai pins) is the single source of truth for those build
+  # numbers; scripts/check-engine-pins.py verifies our tree against it and
+  # fails make test on drift — keep that check green rather than editing this
+  # block by hand without running it.
   #
-  # nix-amd-ai ships CPU (llama-cpp) and Vulkan (llama-cpp-vulkan) builds of
-  # the pinned b10273. It does NOT ship a CUDA build (b10236, a separate
-  # lemonade-sdk release with sm_120/Blackwell codegen). We therefore build
-  # llama-cpp from source with the *same pinned build number* — not from
-  # nixpkgs' drifting version (b9190 on 26.05). Bump LLAMA_BUILD_NUMBER
-  # together with the nix-amd-ai flake ref when rebasing; never let the CUDA
-  # build number drift from the Vulkan/CPU ones.
+  # CPU and Vulkan ride nix-amd-ai's own llama.cpp pin (llamaCppPin in its
+  # flake.nix), so re-locking the flake carries them forward.
+  #
+  # CUDA is built here because nix-amd-ai ships no CUDA build and lemonade's
+  # backend_versions.json pairs a DIFFERENT llama.cpp build with cuda than
+  # with cpu/vulkan — one shared pin cannot serve both. We swap src onto the
+  # engine's expected tag, keeping nixpkgs' packaging expression (its b-number
+  # era is irrelevant to us; only flags/deps of the expression matter).
+  # scripts/update-engine-pins.py rewrites version + hashes in one pass.
   nixAmdPkgs = nix-amd-ai.packages.${pkgs.stdenv.hostPlatform.system} or nix-amd-ai.packages.x86_64-linux or nix-amd-ai.packages.aarch64-darwin;
-  # Must equal the "cuda" entry in lemonade's backend_versions.json (b10236
-  # for Lemonade 11.5.2). nixpkgs' llama-cpp no longer accepts a `buildNumber`
-  # override (the argument was removed when the package moved to a single
-  # hardcoded version), so we pin `version` + `src` directly to the b10236
-  # tag to track Lemonade's curated CUDA release instead of the nixpkgs
-  # channel version (b9190 on 26.05).
-  LLAMA_BUILD_NUMBER = 10236;
+  LLAMA_BUILD_NUMBER = 12109;
   LLAMA_BUILD_NUMBER_STR = builtins.toString LLAMA_BUILD_NUMBER;
   llamaCppCuda = (pkgs.llama-cpp.overrideAttrs (final: prev: {
     version = LLAMA_BUILD_NUMBER_STR;
-    npmDepsHash = "sha256-B7uEynAG70a3xauBKc20RuFa9cnWaWzVBCh+LPLBnIM=";
+    npmDepsHash = "sha256-XLtEZsSFdk+2SyfXzBp8HQ2e27PQPpDCn1YjePU1/9w=";
     src = pkgs.fetchFromGitHub {
       owner = "ggml-org";
       repo = "llama.cpp";
       tag = "b${LLAMA_BUILD_NUMBER_STR}";
-      hash = "sha256-iIN2Y4I8pc6pImY8q8fnFZ6jyIzaccZHaAWf34QbAs8=";
-      leaveDotGit = true;
-      postFetch = ''
-        git -C "$out" rev-parse --short HEAD > $out/COMMIT
-        find "$out" -name .git -print0 | xargs -0 rm -rf
-      '';
+      hash = "sha256-Ndui2AZiBkx3kl3BoqH68AhkRZTC/Lbh46f+3iLepec=";
+      # No leaveDotGit: git-metadata output is not reproducible across
+      # fetches, and a nix-gc + refetch then fails with a hash mismatch.
+      # The tag commit for b12109 is 13ec8f614cfef964fe97bbf872bc436dbc484a1f
+      # (recorded here; the build number in `version` is what everything
+      # consumes).
     };
   })).override { cudaSupport = true; };
   llamaCppVulkan = nixAmdPkgs.llama-cpp-vulkan;
@@ -143,20 +137,40 @@ let
     text = ''
       set -euo pipefail
       [[ -x /etc/lemonseed/lemond-backends/llamacpp-cuda ]] || exit 0
+      # AMD-only (or GPU-less) machines: nothing to warm up. Loading the NVIDIA
+      # stack here anyway produces the nvlink init/unregister loop in dmesg and
+      # fails the unit, taking lemond — and therefore all model serving — down.
+      if ! grep -q 0x10de /sys/bus/pci/devices/*/vendor 2>/dev/null; then
+        echo "cuda warm-up: no NVIDIA PCI device present; nothing to do"
+        exit 0
+      fi
       modprobe nvidia_uvm 2>/dev/null || true
       for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-        [[ -e /dev/nvidia-uvm ]] && exit 0
+        [[ -e /dev/nvidia-uvm ]] && break
         sleep 2
         modprobe nvidia_uvm 2>/dev/null || true
       done
-      # devtmpfs lost the race against module registration — create the node.
-      major=$(grep -w nvidia-uvm /proc/devices | head -1 | cut -d ' ' -f1)
-      if [[ -n "$major" ]]; then
-        mknod -m 666 /dev/nvidia-uvm c "$major" 0
-        exit 0
+      if [[ ! -e /dev/nvidia-uvm ]]; then
+        # devtmpfs lost the race against module registration — create the node.
+        major=$(grep -w nvidia-uvm /proc/devices | head -1 | cut -d ' ' -f1)
+        if [[ -n "$major" ]]; then
+          mknod -m 666 /dev/nvidia-uvm c "$major" 0
+        else
+          echo "cuda warm-up: nvidia_uvm loaded but no /dev/nvidia-uvm after retries" >&2
+          exit 1
+        fi
       fi
-      echo "cuda warm-up: nvidia_uvm loaded but no /dev/nvidia-uvm after retries" >&2
-      exit 1
+      # lemond's DevicePolicy=closed resolves its DeviceAllow entries against
+      # the udev database when the unit STARTS. Make sure the uvm node has a
+      # udev-database entry (a hand-made one never sees a uevent; devtmpfs'
+      # can still be racing us) BEFORE this service exits and lemond starts.
+      /run/current-system/sw/bin/udevadm trigger --name-match=/dev/nvidia-uvm >/dev/null 2>&1 || true
+      /run/current-system/sw/bin/udevadm settle -t 10 >/dev/null 2>&1 || true
+      # Persistence mode keeps the RM initialized between clients: with it off,
+      # driver state tears down whenever the last CUDA client exits, and a
+      # first-context init racing that teardown is our silent-CPU-fallback
+      # flake. Best-effort — an old card without the feature must not block.
+      /run/current-system/sw/bin/nvidia-smi -pm 1 >/dev/null 2>&1 || true
     '';
   };
 
@@ -354,10 +368,12 @@ in
         "systemd-tmpfiles-setup.service"
         "network-online.target"
       ]
+      ++ lib.optionals enableCuda [ "lemond-cuda-warmup.service" ]
       ++ lib.optionals (config.lemonseed.nvidia.enable && config.hardware.nvidia.nvidiaPersistenced) [
         "nvidia-persistenced.service"
       ];
       wants = [ "network-online.target" ]
+        ++ lib.optionals enableCuda [ "lemond-cuda-warmup.service" ]
         ++ lib.optionals (config.lemonseed.nvidia.enable && config.hardware.nvidia.nvidiaPersistenced) [
           "nvidia-persistenced.service"
         ];
@@ -394,7 +410,7 @@ in
         # '+' runs as root so we can create dirs/key, then drop privileges for start.
         ExecStartPre = [
           "+${init}/bin/lemonseed-lemond-init"
-        ] ++ lib.optionals enableCuda [ "+${cudaWarmup}/bin/lemonseed-lemond-cuda-warmup" ];
+        ];
         ExecStart = "${start}/bin/lemonseed-lemond";
         Restart = "on-failure";
         RestartSec = "3s";
@@ -408,6 +424,17 @@ in
         # ROCm/HRX backends).
         MemoryDenyWriteExecute = false;
         PrivateDevices = false;
+        # DevicePolicy=closed resolves these char-* names against the udev
+        # database when the unit STARTS, building the cgroup BPF device
+        # program then. If lemond starts before udev has processed the
+        # freshly-registered nvidia nodes, /dev/nvidia-uvm opens fail with
+        # EPERM and every cuInit fails as "unknown error" (silent CPU
+        # fallback) until the unit restarts. The fix is ordering on
+        # lemond-cuda-warmup.service above: it guarantees a udev-database
+        # entry for /dev/nvidia-uvm before this unit starts, and exits 0
+        # immediately on machines without NVIDIA hardware (a static
+        # dev-nvidia-uvm.device dependency here instead hung AMD-only boots
+        # on the ~90 s default device timeout).
         DevicePolicy = "closed";
         DeviceAllow = [
           "char-nvidiactl"
@@ -422,6 +449,21 @@ in
           stateDir
           modelsDir
         ];
+      };
+    };
+
+    # CUDA warm-up as its own ordered oneshot (not lemond's ExecStartPre):
+    # it must run to COMPLETION — udev database entry for /dev/nvidia-uvm
+    # included — before lemond's unit start resolves DevicePolicy=closed,
+    # and it must no-op instantly on machines without NVIDIA hardware.
+    systemd.services.lemond-cuda-warmup = lib.mkIf enableCuda {
+      description = "Lemonseed CUDA warm-up (uvm node + driver persistence)";
+      after = [ "local-fs.target" ];
+      before = [ "lemond.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${cudaWarmup}/bin/lemonseed-lemond-cuda-warmup";
       };
     };
 

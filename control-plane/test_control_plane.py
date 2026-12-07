@@ -180,7 +180,7 @@ class ModelPickerTests(unittest.TestCase):
         catalog.write_model_choice("qwen")
         families = catalog.families_view(hw)
         by_id = {f["id"]: f for f in families}
-        self.assertEqual(len(families), 4)
+        self.assertEqual(len(families), 5)  # gemma, nemotron, qwen, muse, lfm2
         self.assertTrue(by_id["gemma"]["default"])
         self.assertEqual(by_id["qwen"]["selected"], True)
         # 12 GiB GPU: Qwen3.5 9B (min 10 GiB) is the best Qwen that fits.
@@ -416,6 +416,10 @@ class ChatReadyTests(unittest.TestCase):
             # chat_ready.probe_gpu_readiness.
             mock.patch.object(chat_ready, "probe_gpu_readiness",
                               return_value=(True, "gpu ready (test)")),
+            # Residency probe: default to resident so existing prepare tests
+            # exercise their own paths; the residency tests below override.
+            mock.patch.object(chat_ready, "model_weights_resident",
+                              return_value=(True, "resident (test)")),
             # No unit test may reach lemond over HTTP. Every lemond call in
             # chat_ready bails out when there is no API key, which also makes
             # the cache check answer "not on disk" so existing tests keep
@@ -433,6 +437,158 @@ class ChatReadyTests(unittest.TestCase):
         if chat_ready._prepare_lock.locked():
             chat_ready._prepare_lock.release()
         self.tmp.cleanup()
+
+    @mock.patch.object(chat_ready, "_record_load_failure")
+    def test_lemond_restart_escalation_before_give_up(self, failures: mock.Mock) -> None:
+        """Repeated CPU-fallback repairs escalate to a lemond restart first.
+
+        The boot-time ordering (After=dev-nvidia-uvm.device) prevents the known
+        cause — DevicePolicy=closed resolving its device program before udev has
+        seen /dev/nvidia-uvm — but any future fault that only a daemon restart
+        clears must be repaired in place, not flagged to the user.
+        """
+        collect = mock.patch.object(chat_ready, "collect_hardware",
+                                    return_value=self._hw())
+        plan = mock.patch.object(chat_ready, "plan_model",
+                                 return_value=self._plan("Gemma-4-E2B-it-GGUF", "Gemma 4 E2B"))
+        on_disk = mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
+        verify = mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
+        # Never resident in this test: the escalation (not residency) is what
+        # is under test — a successful restart must keep the model out of the
+        # gave-up state.
+        probe = mock.patch.object(chat_ready, "model_weights_resident",
+                                  return_value=(False, "1 MiB"))
+        persist = mock.patch.object(chat_ready, "persist_hardware")
+        restart = mock.MagicMock(return_value=True)
+        gave_up = mock.MagicMock()
+        counts = iter(range(1, 100))
+        failures.side_effect = lambda _model_id: next(counts)
+
+        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with collect, plan, on_disk, verify, probe, persist, \
+             mock.patch.object(chat_ready, "_mark_gave_up", gave_up), \
+             mock.patch.object(chat_ready, "_escalate_lemond_restart", restart), \
+             mock.patch.object(chat_ready, "_model_is_loaded", return_value=True), \
+             mock.patch.object(chat_ready, "_run_lemonade", side_effect=_run), \
+             mock.patch.object(catalog, "choice_exists", return_value=True):
+            # Three failing passes burn the retry cap; the escalation restart
+            # (mocked successful) keeps gave-up from ever being marked.
+            for _attempt in range(chat_ready._MAX_VERIFY_FAILURES):
+                result = chat_ready.prepare_local_chat()
+                self.assertEqual(result["state"], "error")
+        gave_up.assert_not_called()
+        restart.assert_called_once_with("Gemma-4-E2B-it-GGUF")
+
+    def test_escalation_restart_resets_and_runs(self) -> None:
+        """The helper shells out once per failure cycle and clears counters."""
+        chat_ready._lemond_restarted.clear()
+        with mock.patch.object(chat_ready.subprocess, "run",
+                               return_value=mock.Mock(returncode=0)) as run, \
+             mock.patch.object(chat_ready, "_verify_failures", {"Gemma": 3}):
+            self.assertTrue(chat_ready._escalate_lemond_restart("Gemma"))
+            run.assert_called_once()
+            self.assertNotIn("Gemma", chat_ready._verify_failures)
+        # Second call in the same cycle: no double restart.
+        with mock.patch.object(chat_ready.subprocess, "run") as run2:
+            self.assertFalse(chat_ready._escalate_lemond_restart("Gemma"))
+            run2.assert_not_called()
+        # A full verify success restores the budget.
+        chat_ready._record_verify_success("Gemma")
+        with mock.patch.object(chat_ready.subprocess, "run",
+                               return_value=mock.Mock(returncode=0)) as run3:
+            self.assertTrue(chat_ready._escalate_lemond_restart("Gemma"))
+            run3.assert_called_once()
+        chat_ready._lemond_restarted.clear()
+
+    def _hw(self) -> dict:
+        return _cuda_hw()
+
+    def _plan(self, model_id: str, display: str) -> dict:
+        return {
+            "state": "selected",
+            "reason": "ok",
+            "selection": {"id": model_id, "display_name": display},
+        }
+
+    @mock.patch.object(chat_ready, "_record_load_failure")
+    def test_residency_repair_ejects_and_reloads(self, failures: mock.Mock) -> None:
+        """A load that succeeds while the card sits at 1 MiB is not a success.
+
+        The first prepare pass loads, sees non-residency and reports an error
+        (one repair cycle consumed); the second pass — model still loaded from
+        the first — detects it in the maintenance path, evicts the CPU-served
+        instance and reloads; with the card now holding weights, chat goes
+        ready. This is the exact silent-CPU-fallback loop observed under vfio.
+        """
+        collect = mock.patch.object(chat_ready, "collect_hardware",
+                                    return_value=self._hw())
+        plan = mock.patch.object(chat_ready, "plan_model",
+                                 return_value=self._plan("Gemma-4-E2B-it-GGUF", "Gemma 4 E2B"))
+        on_disk = mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
+        verify = mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
+        readings = iter([(False, "GPU shows 1 MiB in use"),
+                         (False, "GPU shows 1 MiB in use"),
+                         (True, "2900 MiB resident")])
+        probe = mock.patch.object(chat_ready, "model_weights_resident",
+                                  side_effect=lambda gpus: next(readings))
+        persist = mock.patch.object(chat_ready, "persist_hardware")
+        failures.return_value = 1
+        run_calls: list[list[str]] = []
+
+        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
+            run_calls.append(list(args))
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        def _loaded(name: str) -> bool:
+            return any(c[:2] == ["load", name] for c in run_calls)
+
+        with collect, plan, on_disk, verify, probe, persist, \
+             mock.patch.object(chat_ready, "_model_is_loaded", side_effect=_loaded), \
+             mock.patch.object(chat_ready, "_run_lemonade", side_effect=_run), \
+             mock.patch.object(catalog, "choice_exists", return_value=True):
+            first = chat_ready.prepare_local_chat()
+            self.assertEqual(first["state"], "error", first)
+            self.assertIn("serving from CPU", str(first.get("task")))
+            second = chat_ready.prepare_local_chat()
+            self.assertEqual(second["state"], "ready", second.get("error"))
+        loads = [c for c in run_calls if c[:2] == ["load", "Gemma-4-E2B-it-GGUF"]]
+        unloads = [c for c in run_calls if c[:2] == ["unload", "Gemma-4-E2B-it-GGUF"]]
+        self.assertEqual(len(loads), 2, run_calls)   # initial load + repair reload
+        self.assertEqual(len(unloads), 1, run_calls)  # evict before the repair reload
+
+    @mock.patch.object(chat_ready, "_record_load_failure")
+    def test_persistent_cpu_fallback_escalates(self, failures: mock.Mock) -> None:
+        """After the retry cap the user sees an error, not a 20× slowdown."""
+        collect = mock.patch.object(chat_ready, "collect_hardware",
+                                    return_value=self._hw())
+        plan = mock.patch.object(chat_ready, "plan_model",
+                                 return_value=self._plan("Gemma-4-E2B-it-GGUF", "Gemma 4 E2B"))
+        on_disk = mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
+        verify = mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
+        probe = mock.patch.object(chat_ready, "model_weights_resident",
+                                  return_value=(False, "GPU shows 1 MiB in use"))
+        gave_up = mock.MagicMock()
+        persist = mock.patch.object(chat_ready, "persist_hardware")
+        counts = iter(range(1, 100))
+        failures.side_effect = lambda _model_id: next(counts)
+
+        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with collect, plan, on_disk, verify, probe, persist, \
+             mock.patch.object(chat_ready, "_mark_gave_up", gave_up), \
+             mock.patch.object(chat_ready, "_model_is_loaded", return_value=True), \
+             mock.patch.object(chat_ready, "_run_lemonade", side_effect=_run), \
+             mock.patch.object(catalog, "choice_exists", return_value=True):
+            # The cap is consecutive failures: on the third pass the repair
+            # gives up and the user sees the error instead of a slow chat.
+            for attempt in range(chat_ready._MAX_VERIFY_FAILURES):
+                result = chat_ready.prepare_local_chat()
+                self.assertEqual(result["state"], "error")
+        self.assertIn("serving from CPU", str(result.get("task")))
+        gave_up.assert_called_once()
 
     def test_loaded_model_names(self) -> None:
         health = {
@@ -1905,7 +2061,7 @@ class StubHttpTests(unittest.TestCase):
         code, body = self._get("/_lemonseed/api/models")
         self.assertEqual(code, 200)
         data = json.loads(body.decode())
-        self.assertEqual(len(data["families"]), 4)
+        self.assertEqual(len(data["families"]), 5)
         self.assertEqual(data["plan"]["state"], "selected")
 
     def test_api_models_estimate_was_removed(self) -> None:
@@ -3696,6 +3852,16 @@ class PowerControlHttpTests(unittest.TestCase):
     ADMIN = {"X-Forwarded-Groups": "admin", "X-Forwarded-User": "matt"}
     MEMBER = {"X-Forwarded-Groups": "users", "X-Forwarded-User": "jo"}
 
+    @staticmethod
+    def _await_call(power: mock.Mock, action: str) -> None:
+        # schedule_power runs on the SERVER thread just after the 200 is sent,
+        # so this test thread can observe the response before the handler
+        # reaches it (BM round-6 flake). Wait — bounded — instead of racing.
+        deadline = time.monotonic() + 2.0
+        while power.call_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        power.assert_called_once_with(action)
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.server = ThreadingHTTPServer((stub.HOST, 0), stub.Handler)
@@ -3765,7 +3931,7 @@ class PowerControlHttpTests(unittest.TestCase):
         code, body = self._post("/_lemonseed/api/power", {"action": "reboot"}, self.ADMIN)
         self.assertEqual(code, 200)
         self.assertEqual(body["state"], "ok")
-        power.assert_called_once_with("reboot")
+        self._await_call(power, "reboot")
         self.assertTrue(self.marker_file.is_file(), "the portal has nothing to report rebooting")
         self.assertEqual(json.loads(self.marker_file.read_text())["state"], "rebooting")
         self.assertTrue(chat_ready._reboot_pending())
@@ -3776,7 +3942,7 @@ class PowerControlHttpTests(unittest.TestCase):
     def test_shutdown_does_not_queue_a_reboot(self, _record: mock.Mock, power: mock.Mock) -> None:
         code, _body = self._post("/_lemonseed/api/power", {"action": "shutdown"}, self.ADMIN)
         self.assertEqual(code, 200)
-        power.assert_called_once_with("shutdown")
+        self._await_call(power, "shutdown")
         # A shutdown that left a reboot marker behind would make the portal claim
         # the appliance is coming back. It is not.
         self.assertFalse(self.marker_file.exists())
