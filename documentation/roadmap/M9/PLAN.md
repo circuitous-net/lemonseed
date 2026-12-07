@@ -45,7 +45,7 @@ tools get one gateway, and other LAN apps get an OpenAI-compatible endpoint.
 | P3 | First module: MCP gateway (Plugin) | no | (BM-1) |
 | P4 | Live API health | no | no |
 | P5 | **Lemonade 2026.46 engine upgrade + model catalog refresh** — P5.1 engine bump + API re-baseline; P5.2 HTTP job surface + build-time catalog refresh and registration; P5.3 container backends + native-pin retirement (D43) | **yes — engine pin, catalog registration, container-engine bring-up** | BM-2 |
-| P6 | ~~Hermes (Application module)~~ — **moved to M10, 2026-12-07** (D40 decision point exercised) | design doc drafted (`HERMES.md`, still draft) | no |
+| P6 | ~~Hermes (Application module)~~ — **moved to M10, 2026-12-07** (D40 decision point exercised) | design doc drafted (`M10/HERMES.md`, still draft) | no |
 | P7 | AMD dGPU bare-metal validation | no | ~~BM-4~~ closed as built — validated via QEMU GPU passthrough (no second dGPU available) |
 
 **Why the upgrade sits here.** The module-framework phases (P2–P4) never touch
@@ -56,7 +56,7 @@ P6 Hermes — the milestone's largest remaining lift — off the engine churn. I
 nix-amd-ai carries a settled 2026.46 release before P2's build starts, the
 upgrade may jump the queue ahead of P2 instead; both orders keep the same phase
 gate. The detail lives in
-[`LEMONADE-26.md`](../LEMONADE-26.md); P5 follows it.
+[`LEMONADE-26.md`](LEMONADE-26.md); P5 follows it.
 
 **Phase gate (M8's, unchanged).** A phase ends when `make test` **and**
 `QEMU_API_TIMEOUT=… make test-qemu` are both green, its new tests exist, and its
@@ -372,7 +372,7 @@ fails.
 ## P5 — Lemonade 2026.46 engine upgrade + model catalog refresh
 
 *(Redefined 2026-11-12 — the original P5, "Model catalog expansion", is absorbed
-into P5.2 below; the upgrade's detail is [`LEMONADE-26.md`](../LEMONADE-26.md),
+into P5.2 below; the upgrade's detail is [`LEMONADE-26.md`](LEMONADE-26.md),
 which this phase follows.)*
 
 ### Problem
@@ -489,7 +489,7 @@ or enabled per user/group.
 
 ### Proposal
 
-A **dedicated design document** (`roadmap/M9/HERMES.md`) covering: container-per-user
+A **dedicated design document** (`roadmap/M10/HERMES.md`) covering: container-per-user
 lifecycle and resource gating, demand-launch vs **opt-in per user** policy, the
 user-CRUD hook contract (container teardown on delete), nginx routing and auth for
 per-user panels, and storage/secret access. It must also evaluate the **web-UI
@@ -518,7 +518,7 @@ push to M10 with the design note landed.
 
 > **Decision (2026-12-07): pushed to M10** — D40's decision point is exercised so
 > M9 can close on the module framework, LiteLLM and the engine work. The design
-> note [`HERMES.md`](HERMES.md) stays a **draft for discussion** and moves with it,
+> note ([`../M10/HERMES.md`](../M10/HERMES.md)) stays a **draft for discussion**,
 > including open question 4 (launch policy default). It has also drifted from this
 > section's original scope: it now proposes an **SSH sidecar** for agent execution
 > isolation beside the multiplexed gateway container, rather than container-per-user
@@ -617,10 +617,10 @@ checkpoint is BM-4.)*
 | **D37** | Catalog compatibility is a **minimum-version check** in v1; broader hardware/version filtering is backlogged. |
 | **D38** | OWUI remains a **core component** and is not migrated into the module framework; documentation stops calling it a module. The `Application` module type is proven by Hermes. |
 | **D39** | The Modules surface is **two tabs (Catalog / Installed)**; Application modules with a web UI may add a top-bar entry (short name + icon); per-module status and settings live in a `/settings` element per module — exact placement settled in implementation. |
-| **D40** | Hermes is an **Application module** with a dedicated design document (user-scoped, multi-instance containers; demand-launch vs opt-in policy; user-CRUD teardown; OWUI "Actions" entry). Implementation in M9 with a decision point to push to M10 if the design balloons. *(Exercised 2026-12-07: pushed to **M10**; draft note `M9/HERMES.md` moves with it.)* |
+| **D40** | Hermes is an **Application module** with a dedicated design document (user-scoped, multi-instance containers; demand-launch vs opt-in policy; user-CRUD teardown; OWUI "Actions" entry). Implementation in M9 with a decision point to push to M10 if the design balloons. *(Exercised 2026-12-07: pushed to **M10**; draft note `M10/HERMES.md`.) |
 | **D41** | Model catalog maintenance is **build-time**: the catalog is refreshed from the pinned Lemonade release's `server_models.json` (new upstream models are picked up by a rebuild), every `checkpoint` is verified against that file, and custom models use the direct HF checkpoint path. Display-name pressure is reduced by LiteLLM (what OWUI shows comes from LiteLLM's config). The `moe` attribute is **deferred** until it can be derived from a queryable upstream attribute. |
 | **D42** | The AMD dGPU bare-metal validation (RX 7600, tier-D) is an M9 deliverable: planner fit arithmetic on VRAM is a different path from the APU carve-out. |
-| **D43** | **The Lemonade engine is upgraded to 2026.46 within M9 (P5), ahead of the Hermes module work.** Container backends are the destination for inference; the native llama.cpp pin is a legacy test point, not the production path (no re-pin to the upstream build numbers unless containers are blocked). The container engine is **Docker via docker.sock for the `lemond` account** — root-equivalent risk accepted (Docker is already the module platform; rootless Podman is the fallback, with the runc→CPU trap). **The control plane never enumerates hardware**: lemond's `/v1/system-info` decides, and the CP adds only policy on top — an allowlist derived from the device families lemond reports (never hardcoded to one family), a core > guest tier preference, and the container-tool preflight. NVIDIA has no CUDA container upstream (NVIDIA container images are spec'd future work), so the NVIDIA path is lemond's own **native** per-arch CUDA binary (installed off the critical path via `POST /v1/install`); the Nix-built CUDA binary is only an offline fallback/test point. Detail in [`LEMONADE-26.md`](../LEMONADE-26.md). |
+| **D43** | **The Lemonade engine is upgraded to 2026.46 within M9 (P5), ahead of the Hermes module work.** Container backends are the destination for inference; the native llama.cpp pin is a legacy test point, not the production path (no re-pin to the upstream build numbers unless containers are blocked). The container engine is **Docker via docker.sock for the `lemond` account** — root-equivalent risk accepted (Docker is already the module platform; rootless Podman is the fallback, with the runc→CPU trap). **The control plane never enumerates hardware**: lemond's `/v1/system-info` decides, and the CP adds only policy on top — an allowlist derived from the device families lemond reports (never hardcoded to one family), a core > guest tier preference, and the container-tool preflight. NVIDIA has no CUDA container upstream (NVIDIA container images are spec'd future work), so the NVIDIA path is lemond's own **native** per-arch CUDA binary (installed off the critical path via `POST /v1/install`); the Nix-built CUDA binary is only an offline fallback/test point. Detail in [`LEMONADE-26.md`](LEMONADE-26.md). |
 | **D44** | **Model catalog maintenance is build-time *and* registration-based.** The catalog refresh derives entries from the pinned release's `server_models.json` and the CP **registers** them through `POST /v1/models/register` as `user.*` definitions with named checkpoints, so our offering no longer depends on upstream's built-in catalog still carrying our exact names. (Extends D41; D41's checkpoint check verifies the refresh at build time, and custom models keep the direct HF checkpoint path.) |
 
 ## Open questions

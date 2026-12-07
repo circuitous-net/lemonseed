@@ -1,7 +1,7 @@
 # Lemonade 2026.46 — engine upgrade and container-backend migration plan
 
 Status: **P1 landed** (see below); P2–P4 still plan. When the container work
-ships, fold the outcomes back into [`ARCHITECTURE.md`](../ARCHITECTURE.md) (§3.6 model
+ships, fold the outcomes back into [`ARCHITECTURE.md`](../../ARCHITECTURE.md) (§3.6 model
 management, §3.4, §8 llama.cpp provenance, §13 decision log).
 
 > **As built (LEMONADE-26 P1, 2026-11):** the flake re-baseline landed first
