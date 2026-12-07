@@ -346,7 +346,8 @@ the portal with the recorded `error` and a retry action.
   verb and a Disable click briefly looked like it had turned into one.
 - **Top-bar entries**: an Application module that declares `app: {menu: …}` in a
   later revision gets a shell menu item to an iframe page. In v1 the only
-  Application is Hermes (P6), so the field is specified there; P2 ships the
+  planned Application is Hermes (P6 — moved to M10 on 2026-12-07), so the field
+  is specified there; P2 ships the
   one-tab page and the generic install/status plumbing it hangs off.
 - Module settings are rendered from the declared schema (`string`, `bool`,
   `int`, `enum`); saving rewrites the env file and recreates the container on the

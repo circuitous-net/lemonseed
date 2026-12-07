@@ -1,6 +1,6 @@
 # Proposal: Multi-User SSH Sidecar for the Hermes Appliance
 
-**Status:** Draft for discussion
+**Status:** Draft for discussion — **moved to M10** (2026-12-07; D40's decision point exercised in `PLAN.md`)
 
 **Date:** 2026-11-16
 

@@ -3,7 +3,9 @@
 Draft for approval, revised 2026-11-02. **Revised again 2026-11-12**: P5 is
 redefined as the **Lemonade 2026.46 engine upgrade** with the original
 model-catalog-expansion work absorbed into it (D43), placed ahead of the Hermes
-module work. `ARCHITECTURE.md` is the as-built product contract;
+module work. **Revised 2026-12-07**: P6 (Hermes) is pushed to **M10** — D40's
+decision point exercised; the milestone's module proof is the MCP gateway alone.
+`ARCHITECTURE.md` is the as-built product contract;
 this document is the **sprint pull** from `BACKLOG.md` (items tagged `[M9]`) and from
 M8's close-out. Decisions D32–D44 at the bottom continue the global decision log, so
 nothing gets re-litigated mid-build.
@@ -18,10 +20,11 @@ tools get one gateway, and other LAN apps get an OpenAI-compatible endpoint.
 
 **Definition of done for this milestone:**
 
-- A module installs from the **catalog** (portal, two tabs: Catalog / Installed),
-  declares its dependencies and platform contributions, and is lifecycle-managed
-  (enable/disable/remove, blue/green, status) — proven by **two shipped modules**:
-  the MCP gateway (Plugin) and Hermes (Application).
+- A module installs from the **catalog** (portal Modules view with Installed /
+  Available groups), declares its dependencies and platform contributions, and is
+  lifecycle-managed (enable/disable/remove, status) — proven by a shipped Plugin
+  module, the MCP gateway. The `Application` type moves to M10: Hermes was pushed
+  there on 2026-12-07 under D40's decision point.
 - Chat flows through **LiteLLM** under friendly, manifest-owned model names; OWUI
   consumes tools through **one MCP endpoint** with a static config, and adding a
   module never changes OWUI's configuration.
@@ -42,7 +45,7 @@ tools get one gateway, and other LAN apps get an OpenAI-compatible endpoint.
 | P3 | First module: MCP gateway (Plugin) | no | (BM-1) |
 | P4 | Live API health | no | no |
 | P5 | **Lemonade 2026.46 engine upgrade + model catalog refresh** — P5.1 engine bump + API re-baseline; P5.2 HTTP job surface + build-time catalog refresh and registration; P5.3 container backends + native-pin retirement (D43) | **yes — engine pin, catalog registration, container-engine bring-up** | BM-2 |
-| P6 | Hermes (Application module) | **yes — dedicated design document** | BM-3 |
+| P6 | ~~Hermes (Application module)~~ — **moved to M10, 2026-12-07** (D40 decision point exercised) | design doc drafted (`HERMES.md`, still draft) | no |
 | P7 | AMD dGPU bare-metal validation | no | ~~BM-4~~ closed as built — validated via QEMU GPU passthrough (no second dGPU available) |
 
 **Why the upgrade sits here.** The module-framework phases (P2–P4) never touch
@@ -65,7 +68,8 @@ periodic refresh (v1 ships the in-tree catalog in the image), outbound-ACL
 *enforcement* (declared in the spec, not enforced), Featured and broken-module UX,
 GeoIP model preference, network throughput meter, group attributes beyond
 `content_filter`, local Wikipedia cache, ComfyUI, the web-UI visual redesign, Secure
-Boot/Lanzaboote, and the swtpm installer test harness. All remain in `BACKLOG.md`.
+Boot/Lanzaboote, the swtpm installer test harness — and **Hermes (P6)**, moved to
+M10 on 2026-12-07 under D40's decision point. All remain in `BACKLOG.md`.
 
 ---
 
@@ -512,6 +516,16 @@ BM-3: both users on real hardware, containers bounded.
 Design document approved → implementation → QEMU green → BM-3 pass. Or the explicit
 push to M10 with the design note landed.
 
+> **Decision (2026-12-07): pushed to M10** — D40's decision point is exercised so
+> M9 can close on the module framework, LiteLLM and the engine work. The design
+> note [`HERMES.md`](HERMES.md) stays a **draft for discussion** and moves with it,
+> including open question 4 (launch policy default). It has also drifted from this
+> section's original scope: it now proposes an **SSH sidecar** for agent execution
+> isolation beside the multiplexed gateway container, rather than container-per-user
+> — M10 must reconcile that with this section's concerns (per-user lifecycle and
+> gating, user-CRUD teardown, nginx routing, top-bar entry, WebApp-vs-OWUI choice)
+> before implementation starts.
+
 ---
 
 ## P7 — AMD dGPU bare-metal validation
@@ -603,7 +617,7 @@ checkpoint is BM-4.)*
 | **D37** | Catalog compatibility is a **minimum-version check** in v1; broader hardware/version filtering is backlogged. |
 | **D38** | OWUI remains a **core component** and is not migrated into the module framework; documentation stops calling it a module. The `Application` module type is proven by Hermes. |
 | **D39** | The Modules surface is **two tabs (Catalog / Installed)**; Application modules with a web UI may add a top-bar entry (short name + icon); per-module status and settings live in a `/settings` element per module — exact placement settled in implementation. |
-| **D40** | Hermes is an **Application module** with a dedicated design document (user-scoped, multi-instance containers; demand-launch vs opt-in policy; user-CRUD teardown; OWUI "Actions" entry). Implementation in M9 with a decision point to push to M10 if the design balloons. |
+| **D40** | Hermes is an **Application module** with a dedicated design document (user-scoped, multi-instance containers; demand-launch vs opt-in policy; user-CRUD teardown; OWUI "Actions" entry). Implementation in M9 with a decision point to push to M10 if the design balloons. *(Exercised 2026-12-07: pushed to **M10**; draft note `M9/HERMES.md` moves with it.)* |
 | **D41** | Model catalog maintenance is **build-time**: the catalog is refreshed from the pinned Lemonade release's `server_models.json` (new upstream models are picked up by a rebuild), every `checkpoint` is verified against that file, and custom models use the direct HF checkpoint path. Display-name pressure is reduced by LiteLLM (what OWUI shows comes from LiteLLM's config). The `moe` attribute is **deferred** until it can be derived from a queryable upstream attribute. |
 | **D42** | The AMD dGPU bare-metal validation (RX 7600, tier-D) is an M9 deliverable: planner fit arithmetic on VRAM is a different path from the APU carve-out. |
 | **D43** | **The Lemonade engine is upgraded to 2026.46 within M9 (P5), ahead of the Hermes module work.** Container backends are the destination for inference; the native llama.cpp pin is a legacy test point, not the production path (no re-pin to the upstream build numbers unless containers are blocked). The container engine is **Docker via docker.sock for the `lemond` account** — root-equivalent risk accepted (Docker is already the module platform; rootless Podman is the fallback, with the runc→CPU trap). **The control plane never enumerates hardware**: lemond's `/v1/system-info` decides, and the CP adds only policy on top — an allowlist derived from the device families lemond reports (never hardcoded to one family), a core > guest tier preference, and the container-tool preflight. NVIDIA has no CUDA container upstream (NVIDIA container images are spec'd future work), so the NVIDIA path is lemond's own **native** per-arch CUDA binary (installed off the critical path via `POST /v1/install`); the Nix-built CUDA binary is only an offline fallback/test point. Detail in [`LEMONADE-26.md`](../LEMONADE-26.md). |
@@ -620,9 +634,9 @@ checkpoint is BM-4.)*
 3. ~~Filtered-model rollout~~ — **answered:** both entities ship with the model list
    in P1; the filtered one is the same active lemond LLM plus the
    `cf_harmful_child_safety` guardrail set, mapped per user in OWUI.
-4. **Hermes launch policy default** — opt-in per user is the working answer;
-   settled finally in the P6 design document (alongside the Hermes 0.23 WebApp vs
-   OWUI evaluation).
+4. **Hermes launch policy default** — moved to M10 with P6 (2026-12-07); settled
+   in the HERMES design document when it is revised there (alongside the Hermes
+   0.23 WebApp vs OWUI evaluation).
 5. ~~Which 2026.46 release to pin~~ — **answered:** a settled 2026.46.2/46.3
    once nix-amd-ai carries it; if nix-amd-ai lags, vendor the upstream source
    build in-tree (the open question in DESIGN §12.8). The upgrade never

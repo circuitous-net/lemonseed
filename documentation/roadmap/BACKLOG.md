@@ -8,7 +8,7 @@ All entries should be tagged with [BL] for Backlog (no milestone assigned) or [M
 | Milestone | Description |
 | --------- | ----------- |
 | M9 | Modules Framework, expand LLM offerings |
-| M10 | Feature expansion |
+| M10 | Feature expansion (incl. Hermes Application module, moved from M9 P6) |
 
 ## Backlog: Models & chat UX
 - **LiteLLM friendly model names:** stable, friendly models (“Lemonseed AI”, “Lemonseed AI with Content Filters”) fronting lemond, so model name/path changes never churn OWUI model config. The friendly models become the manifest-owned `models` entities (`lemonseed-ai`, `lemonseed-ai-filtered` are already reserved in `owui-policy.json`), replacing the env-era `DEFAULT_MODEL_METADATA`/`DEFAULT_MODEL_PARAMS` approach. Also the cheap path to the OpenAI-compatible endpoint below, and the natural home for group-driven content filtering. **[M9]**
@@ -86,7 +86,7 @@ All entries should be tagged with [BL] for Backlog (no milestone assigned) or [M
 - **Rollback schema-boundary guard (CLI):** refuse `lemonseed-update rollback` when the target slot's schema floor is below the live CP database version — a rollback across the M7 auth boundary cannot sign anyone in. Deliberately backlogged: M8 ships rollback without it, and no equivalent check is possible from GRUB. **[BL]**
 - **ESP grub.cfg template lag:** the updater refreshes the ESP `grub.cfg` from the **running** system's template (`/usr/share/lemonseed/grub.cfg`), so a template change shipped in release N only reaches the ESP with the apply to N+1 — boot-menu labels lag one release. Fix would be shipping `grub.cfg` inside the release payload (as a payload entry or direct asset) so the apply copies the *incoming* template; touched only when the template changes, so the lag is accepted for now. Immediate refresh on a box: copy `/usr/share/lemonseed/grub.cfg` over the ESP's `grub/grub.cfg`. **[BL]**
 - **QEMU testing harness for the USB installer:** drive `lemonseed-installer.iso` under QEMU/OVMF end to end — boot the ISO, run the web installer against a virtual disk (including the TPM/disk-encryption path via `swtpm`: format, `cryptenroll`, reboot, silent token unlock) — then assert the installed appliance comes up healthy. Would make the installer→boot path and the P7 cryptenroll/cryptsetup chain release-testable without bare metal. **[BL]**
-- **Hermes Agents:** Add a module for hermes agents. We will need to either: (a) run a Docker container for each user on our system, or (b) use [Hermes Multiplexing](https://hermes-agent.nousresearch.com/docs/user-guide/multi-profile-gateways#alternative-one-gateway-for-all-profiles-multiplexing).  In the (a) case, we should do lazy activation; only launch a Hermes agent when a user activates it via the web UI module page. Once it has been activated once for the user, it should stay running (even after reboots) until the user deactivates it, since Hermes is designed for background / always-on work. Hermes should be preconfigured for our LLM as well as our MCP, and we should think about what storage systems it can access. **[M10]**
+- **Hermes Agents (moved from M9 P6, 2026-12-07 — D40's decision point exercised):** Add a module for hermes agents. We will need to either: (a) run a Docker container for each user on our system, or (b) use [Hermes Multiplexing](https://hermes-agent.nousresearch.com/docs/user-guide/multi-profile-gateways#alternative-one-gateway-for-all-profiles-multiplexing).  In the (a) case, we should do lazy activation; only launch a Hermes agent when a user activates it via the web UI module page. Once it has been activated once for the user, it should stay running (even after reboots) until the user deactivates it, since Hermes is designed for background / always-on work. Hermes should be preconfigured for our LLM as well as our MCP, and we should think about what storage systems it can access. The draft design note [M9/HERMES.md](M9/HERMES.md) proposes a third path — multiplexed gateway container plus an **SSH sidecar** for execution isolation — and still carries M9 P6's original concerns (per-user lifecycle and gating, user-CRUD teardown, nginx routing, top-bar entry, WebApp-vs-OWUI choice); reconcile all of it in one approved design before building. **[M10]**
 
 ## Backlog: Other
 - **Validate the AMD dGPU path on real hardware:** the Vulkan backend, `select_backend` dispatch
@@ -112,5 +112,10 @@ All entries should be tagged with [BL] for Backlog (no milestone assigned) or [M
   who are experiencing hardware instability problems. GPU health tests would be amazing if possible. **[BL]**
 - **Hardware monitoring:** Monitor the machine for common hardware problems,
   such as fan failures, HDD/SSD failures, CPU faults & recoverable MCEs, etc.
+- **Local moderation sidecar (KoalaAI classifier):** explicit-content and
+  violence filtering for the filtered entity that doesn't depend on hand-built
+  keyword lists — plan written in [MODERATION-SIDECAR.md](./MODERATION-SIDECAR.md),
+  pending implementation. **[M10]**
+
 - **Lightweight installer:** Rebuild the installer on a busybox platform so
   that it isn't a 1.2GB monster download.
