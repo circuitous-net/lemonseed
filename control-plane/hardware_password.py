@@ -300,7 +300,7 @@ def _adopt_esp_console_hash(esp_dir: Path | None = None) -> bool:
         proc = subprocess.run(
             ["mount", "-t", "vfat", "-o", "ro,umask=0077", str(ESP_DEVICE),
              _ESP_MNT],
-            capture_output=True, text=True,
+            check=False, capture_output=True, text=True,
         )
         if proc.returncode != 0:
             syslog.syslog(

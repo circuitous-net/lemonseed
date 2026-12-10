@@ -663,7 +663,7 @@ def _console_login(name: str, password: str):
     try:
         # A hard reset with the console attached guarantees a fresh getty.
         subprocess.run(["virsh", "-c", LIBVIRT_URI, "reset", name],
-                       capture_output=True)
+                       check=False, capture_output=True)
         deadline = time.monotonic() + 300
         got = False
         while time.monotonic() < deadline:
@@ -692,13 +692,15 @@ def _console_login(name: str, password: str):
             fail(f"{name}: prompt did not settle: {exc}")
         time.sleep(1.5)
         for ch in "root":
-            child.send(ch); time.sleep(0.12)
+            child.send(ch)
+            time.sleep(0.12)
         child.send("\r")
         i = child.expect([r"Password:", r"[#$] ", pexpect.TIMEOUT], timeout=30)
         if i == 0:
             time.sleep(0.8)
             for ch in password:
-                child.send(ch); time.sleep(0.12)
+                child.send(ch)
+                time.sleep(0.12)
             child.send("\r")
         # Success check by OUTPUT, not prompt shape: only a real shell runs echo.
         time.sleep(3)
@@ -744,8 +746,6 @@ def step_update(args: argparse.Namespace) -> None:
     release update runs it, and prove after the reboot that the version moved,
     user data survived, and the volume is still LUKS-encrypted.
     """
-    import pexpect
-
     st = state_read()
     name = args.vmid or str(st.get("domain") or "")
     ip = st.get("ip")

@@ -93,7 +93,7 @@ class CheckFamilyTests(unittest.TestCase):
 
     def test_label_requirement_filters_embeddings(self) -> None:
         # A chat family must not be satisfied by an embeddings-only entry.
-        status, detail = cmf.check_family(
+        status, _ = cmf.check_family(
             _family(regex="nomic"), _server_models()
         )
         self.assertEqual(status, cmf.FAIL)
