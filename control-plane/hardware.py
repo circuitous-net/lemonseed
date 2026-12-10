@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any, Optional
 from urllib.request import Request, urlopen
@@ -251,12 +253,43 @@ def _disk_free(path: Path) -> dict[str, int]:
         return {"path": str(path), "total_bytes": 0, "used_bytes": 0, "free_bytes": 0}
 
 
-def collect_hardware() -> dict[str, Any]:
-    """Build the Lemonseed hardware report; proxy lemond system-info when healthy.
+_HARDWARE_TTL_S = 10.0
 
-    GPU inventory is cached for the boot (see _collect_gpus); only lemond
-    health, CPU, RAM, and disk are re-read each call.
-    """
+# collect_hardware() proxies lemond's /v1/system-info, which is the slow
+# round-trip on a busy box — and every picker GET/poll used to pay it. A short
+# TTL serves bursts of portal polls from one probe; hardware itself barely
+# changes at runtime (GPUs are already cached for the boot), so 10 s of staleness
+# is invisible. Tests pass max_age=0 or call invalidate_hardware_cache().
+_HW_LOCK = threading.Lock()
+_HW_CACHE: Optional[dict[str, Any]] = None
+_HW_CACHED_AT = 0.0
+
+
+def invalidate_hardware_cache() -> None:
+    global _HW_CACHE, _HW_CACHED_AT
+    with _HW_LOCK:
+        _HW_CACHE = None
+        _HW_CACHED_AT = 0.0
+
+
+def collect_hardware(max_age: float = _HARDWARE_TTL_S) -> dict[str, Any]:
+    """Build the hardware report, serving a burst of calls from one probe."""
+    global _HW_CACHE, _HW_CACHED_AT
+    now = time.monotonic()
+    with _HW_LOCK:
+        if (
+            max_age > 0
+            and _HW_CACHE is not None
+            and (now - _HW_CACHED_AT) < max_age
+        ):
+            return copy.deepcopy(_HW_CACHE)
+        report = _collect_hardware_uncached()
+        _HW_CACHE = report
+        _HW_CACHED_AT = now
+    return copy.deepcopy(report)
+
+
+def _collect_hardware_uncached() -> dict[str, Any]:
     system_info = _lemond_get("/v1/system-info", timeout=5.0)
     healthy = isinstance(system_info, dict) and bool(system_info)
     info = system_info if healthy else {}

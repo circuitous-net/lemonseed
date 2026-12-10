@@ -220,6 +220,62 @@ class SelectBackendTests(unittest.TestCase):
         self.assertEqual(catalog.select_backend(hw), "vulkan")
 
 
+class CollectHardwareCacheTests(unittest.TestCase):
+    """The picker's GET used to pay a lemond system-info round-trip per poll.
+
+    A short TTL serves a burst of portal requests from one probe; the cache
+    must hand out copies (a caller mutating its report must not poison it) and
+    tests/force paths bypass with max_age=0.
+    """
+
+    def setUp(self) -> None:
+        hardware.invalidate_hardware_cache()
+
+    def tearDown(self) -> None:
+        hardware.invalidate_hardware_cache()
+
+    def test_burst_of_calls_probes_lemond_once(self) -> None:
+        info = {"devices": {"amd_gpu": []}}
+        with mock.patch.object(hardware, "_lemond_get", return_value=info) as probe, \
+             mock.patch.object(hardware, "_collect_gpus", return_value=[]), \
+             mock.patch.object(hardware, "_mem_total_gb", return_value=32.0), \
+             mock.patch.object(
+                 hardware, "_disk_free",
+                 return_value={"path": "/x", "total_bytes": 1, "free_bytes": 1},
+             ):
+            first = hardware.collect_hardware()
+            second = hardware.collect_hardware()
+        probe.assert_called_once()
+        self.assertEqual(first["ram_gb"], 32.0)
+        self.assertEqual(second, first)
+
+    def test_cached_reports_are_copies(self) -> None:
+        info: dict = {"devices": {"amd_gpu": []}}
+        with mock.patch.object(hardware, "_lemond_get", return_value=info), \
+             mock.patch.object(hardware, "_collect_gpus", return_value=[]), \
+             mock.patch.object(hardware, "_mem_total_gb", return_value=32.0), \
+             mock.patch.object(
+                 hardware, "_disk_free",
+                 return_value={"path": "/x", "total_bytes": 1, "free_bytes": 1},
+             ):
+            report = hardware.collect_hardware()
+        report["lemond"]["healthy"] = False
+        self.assertTrue(hardware.collect_hardware()["lemond"]["healthy"])
+
+    def test_max_age_zero_forces_a_fresh_probe(self) -> None:
+        info: dict = {"devices": {"amd_gpu": []}}
+        with mock.patch.object(hardware, "_lemond_get", return_value=info) as probe, \
+             mock.patch.object(hardware, "_collect_gpus", return_value=[]), \
+             mock.patch.object(hardware, "_mem_total_gb", return_value=32.0), \
+             mock.patch.object(
+                 hardware, "_disk_free",
+                 return_value={"path": "/x", "total_bytes": 1, "free_bytes": 1},
+             ):
+            hardware.collect_hardware()
+            hardware.collect_hardware(max_age=0)
+        self.assertEqual(probe.call_count, 2)
+
+
 class PlanModelTests(unittest.TestCase):
     def setUp(self) -> None:
         # Discovery is a live lemond call; unit tests use the fixture listing.
