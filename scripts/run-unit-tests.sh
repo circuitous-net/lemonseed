@@ -38,6 +38,9 @@ python3 "${ROOT}/scripts/test_refresh_image_pins.py"
 echo "==> engine pin drift checker"
 python3 "${ROOT}/scripts/test_check_engine_pins.py"
 
+echo "==> model filter checker"
+python3 "${ROOT}/scripts/test_check_model_filters.py"
+
 echo "==> control-plane"
 PYTHONPATH="${ROOT}/control-plane" python3 -m unittest discover -s "${ROOT}/control-plane" -p 'test_*.py' -v
 

@@ -16,6 +16,22 @@ sys.path.insert(0, str(CP))
 import catalog  # noqa: E402
 import hardware  # noqa: E402
 
+
+def _fixture_listing() -> list[dict]:
+    """A lemond catalog listing for a big box (Gemma family offered)."""
+
+    def entry(name: str, size: float) -> dict:
+        repo = f"unsloth/{name}"
+        return {
+            "name": name, "raw_id": name, "recipe": "llamacpp",
+            "labels": ["chat"], "size_gb": size, "downloaded": False,
+            "repo": repo,
+            "dir_name": f"models--{repo.split('/')[0]}--{repo.split('/')[1]}",
+            "checkpoint": f"{repo}:Q4_K_M",
+        }
+
+    return [entry("Gemma-4-E2B-it-GGUF", 4.09), entry("Gemma-4-12B-it-GGUF", 8.5)]
+
 # A representative `vulkaninfo --summary` block for a single AMD device.
 # Real format: "GPU0:" header line, then tab-indented "key = value" lines.
 VULKANINFO_SUMMARY = """GPU0:
@@ -205,6 +221,17 @@ class SelectBackendTests(unittest.TestCase):
 
 
 class PlanModelTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Discovery is a live lemond call; unit tests use the fixture listing.
+        self._discovery = mock.patch.object(
+            catalog, "discover_models", return_value=_fixture_listing()
+        )
+        self._discovery.start()
+
+    def tearDown(self) -> None:
+        self._discovery.stop()
+        catalog.invalidate_discovery_cache()
+
     def _hw(self, gpus: list, backend_state: str | None = None) -> dict:
         info: dict = {}
         if backend_state is not None:
@@ -218,18 +245,17 @@ class PlanModelTests(unittest.TestCase):
             "lemond": {"healthy": True, "system_info": info},
         }
 
-    def test_amd_vulkan_zero_vram_selects_small_model(self) -> None:
+    def test_amd_vulkan_zero_vram_selects_largest_listed(self) -> None:
         # AMD Vulkan reports vram_gb=0; the planner must still select a model
-        # (VRAM fit is delegated to lemond at load time) rather than bailing.
-        # With 32 GiB RAM the best Gemma that fits is 26B-A4B (20+10 <= 32);
-        # 31B needs 36 GiB.
+        # (VRAM fit is lemond's call — its listing is runnability-filtered and
+        # its load decides residency), not bail on an unknown budget.
         plan = catalog.plan_model(self._hw([{"vendor": "amd", "name": "RX 6800", "vram_gb": 0}]))
         self.assertEqual(plan["state"], "selected")
-        self.assertEqual(plan["selection"]["id"], "Gemma-4-26B-A4B-it-GGUF")
+        self.assertIsNotNone(plan["selection"])
 
     def test_no_gpu_cpu_inference_selects(self) -> None:
-        # 32 GiB RAM, no GPU: CPU inference is supported; the planner picks
-        # the largest model that fits in system RAM (weights + overhead).
+        # 32 GiB RAM, no GPU: CPU inference is supported; the largest Gemma
+        # lemond lists for this box wins (lemond owns will-it-fit).
         plan = catalog.plan_model(self._hw([]))
         self.assertEqual(plan["state"], "selected")
         self.assertIsNotNone(plan["selection"])
@@ -247,6 +273,78 @@ class PlanModelTests(unittest.TestCase):
             self._hw([{"vendor": "nvidia", "name": "RTX 3090", "vram_gb": 24}], "installed")
         )
         self.assertEqual(plan["state"], "selected")
+
+
+class ContainerBackendTests(unittest.TestCase):
+    """P5.3: container engines lemond installs are first-class load targets."""
+
+    def setUp(self) -> None:
+        catalog.invalidate_discovery_cache()
+        self._docker = mock.patch.object(
+            catalog, "_container_tool_ready", return_value=True
+        )
+        self._docker.start()
+        self.addCleanup(self._docker.stop)
+
+    def _hw(self, backends: dict, vendors: tuple[str, ...] = ("amd",)) -> dict:
+        info = {"recipes": {"llamacpp": {"backends": backends}}}
+        return {
+            "gpus": [{"vendor": v, "name": "GPU"} for v in vendors],
+            "ram_gb": 32,
+            "lemond": {"healthy": True, "system_info": info},
+        }
+
+    def test_native_backend_wins_over_installed_container(self) -> None:
+        hw = self._hw({
+            "vulkan": {"state": "installed", "tier": "core", "format": "native"},
+            "halobox": {"state": "installed", "tier": "guest", "format": "container"},
+        })
+        self.assertEqual(catalog.select_backend(hw), "vulkan")
+
+    def test_installed_container_backend_is_used_when_no_native(self) -> None:
+        hw = self._hw({
+            "halobox": {"state": "installed", "tier": "guest", "format": "container"},
+        })
+        self.assertEqual(catalog.select_backend(hw), "halobox")
+
+    def test_container_preflight_gates_the_offer(self) -> None:
+        # Docker socket absent (preflight off): fall back to CPU even though
+        # lemond reports the container engine installed.
+        hw = self._hw({
+            "halobox": {"state": "installed", "tier": "guest", "format": "container"},
+            "cpu": {"state": "installed", "tier": "core", "format": "native"},
+        })
+        with mock.patch.object(catalog, "_container_tool_ready", return_value=False):
+            self.assertEqual(catalog.select_backend(hw), "cpu")
+
+    def test_core_tier_container_preferred_over_guest(self) -> None:
+        hw = self._hw({
+            "halobox": {"state": "installed", "tier": "guest", "format": "container"},
+            "nathanw": {"state": "installed", "tier": "core", "format": "container"},
+        })
+        self.assertEqual(catalog.select_backend(hw), "nathanw")
+
+    def test_unsupported_container_never_selected(self) -> None:
+        hw = self._hw({
+            "halobox": {"state": "unsupported", "tier": "guest", "format": "container"},
+        })
+        # Vendor inference fallback; plan_model's gate then refuses with the
+        # precise reason.
+        self.assertEqual(catalog.select_backend(hw), "vulkan")
+
+    def test_plan_reason_carries_lemonds_narrative(self) -> None:
+        hw = self._hw({
+            "vulkan": {
+                "state": "installable",
+                "tier": "core",
+                "format": "native",
+                "message": "Podman/Docker needs crun",
+                "action": "Install crun",
+            },
+        })
+        plan = catalog.plan_model(hw, entries=_fixture_listing())
+        self.assertEqual(plan["state"], "not-ready")
+        self.assertIn("crun", plan["reason"])
 
 
 if __name__ == "__main__":

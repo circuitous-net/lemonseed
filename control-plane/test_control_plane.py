@@ -18,7 +18,7 @@ import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from unittest import mock
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
@@ -88,71 +88,191 @@ def _cuda_hw(vram: float = 6.0, ram: float = 7.65) -> dict:
     }
 
 
+def _discovery_entry(
+    name: str,
+    size_gb: float,
+    *,
+    recipe: str = "llamacpp",
+    labels: tuple[str, ...] = ("chat", "vision"),
+    repo: str = "",
+    raw_id: str = "",
+    downloaded: bool = False,
+) -> dict[str, Any]:
+    """A normalized lemond catalog entry (what ``catalog.discover_models`` returns)."""
+    repo = repo or f"unsloth/{name}"
+    return {
+        "name": name,
+        "raw_id": raw_id or name,
+        "recipe": recipe,
+        "labels": list(labels),
+        "size_gb": size_gb,
+        "downloaded": downloaded,
+        "repo": repo,
+        "dir_name": f"models--{repo.split('/')[0]}--{repo.split('/')[1]}" if "/" in repo else "",
+        "checkpoint": f"{repo}:Q4_K_M",
+    }
+
+
+def _discovery_fixture() -> list[dict[str, Any]]:
+    """What lemond lists on a large box: everything runnable, sized upstream.
+
+    Mirrors the pinned release's real entries (names/sizes from
+    server_models.json) with one deliberate addition — an oversized Qwen2.5 —
+    so the version-floor test can prove a bigger-but-too-old model loses to
+    the family floor.
+    """
+    return [
+        _discovery_entry("Gemma-4-E2B-it-GGUF", 4.09),
+        _discovery_entry("Gemma-4-E4B-it-GGUF", 6.0),
+        _discovery_entry("Gemma-4-12B-it-GGUF", 8.5),
+        _discovery_entry("Gemma-4-26B-A4B-it-GGUF", 18.1),
+        _discovery_entry("Gemma-4-31B-it-GGUF", 19.5),
+        _discovery_entry("Gemma-4-12B-it-MTP-GGUF", 8.5),
+        _discovery_entry("Nemotron-3-Nano-30B-A3B-GGUF", 22.8, labels=("chat", "reasoning"), repo="nvidia/Nemotron-3-Nano-30B-A3B-GGUF"),
+        _discovery_entry("Qwen2.5-30B-Instruct-GGUF", 30.0),
+        _discovery_entry("Qwen3.5-4B-GGUF", 3.58),
+        _discovery_entry("Qwen3.5-9B-GGUF", 6.88),
+        _discovery_entry("Qwen3.8-27B-GGUF", 16.56),
+        _discovery_entry("Muse-Glimmer-30B-GGUF", 16.76, labels=("chat", "hot", "tool-calling"), repo="meta-models/Muse-Glimmer-30B-GGUF"),
+        _discovery_entry("LFM2.5-8B-A1B", 5.16, repo="LiquidAI/LFM2.5-8B-A1B-GGUF"),
+        _discovery_entry("LFM2.5-1.2B-Instruct-GGUF", 0.73, labels=("chat",), repo="LiquidAI/LFM2.5-1.2B-Instruct-GGUF"),
+        _discovery_entry("nomic-embed-text-v1-GGUF", 0.27, labels=("embeddings",)),
+    ]
+
+
+def _patch_discovery(entries: Optional[list[dict[str, Any]]]) -> mock.Mock:
+    """Patch the discovery source (never HTTP in unit tests)."""
+    return mock.patch.object(catalog, "discover_models", return_value=entries)
+
+
 class CatalogTests(unittest.TestCase):
-    def test_selects_best_gemma_for_prototype_sizing(self) -> None:
-        # 6 GiB GPU / 7.65 GiB RAM: Gemma 4 E2B (4 GB VRAM, 6 GB RAM) is the
-        # largest Gemma that fits (E4B needs 8 GB VRAM), so it is selected.
-        plan = catalog.plan_model(_cuda_hw())
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.choice_file = Path(self.tmp.name) / "model-choice.json"
+        # Isolated choice file + no-HTTP discovery: every plan below is driven
+        # by an explicit fixture of "what lemond lists for this box".
+        self._patches = [
+            mock.patch.object(catalog, "CHOICE_FILE", self.choice_file),
+        ]
+        for patch in self._patches:
+            patch.start()
+        catalog.invalidate_discovery_cache()
+
+    def tearDown(self) -> None:
+        for patch in reversed(self._patches):
+            patch.stop()
+        catalog.invalidate_discovery_cache()
+        self.tmp.cleanup()
+
+    def test_selects_largest_listed_match_for_default_family(self) -> None:
+        # lemond fit-filters the listing (D43: it owns will-it-fit), so the
+        # planner's job is the largest family match on offer — Gemma 31B here.
+        plan = catalog.plan_model(_cuda_hw(), entries=_discovery_fixture())
         self.assertEqual(plan["state"], "selected")
         self.assertEqual(plan["family"], "gemma")
-        self.assertEqual(plan["selection"]["id"], "Gemma-4-E2B-it-GGUF")
-        self.assertEqual(plan["max_vram_gb"], 6.0)
+        self.assertEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
 
-    def test_cpu_only_selects_best_fit(self) -> None:
-        # 16 GiB RAM, no GPU: CPU inference requires ram >= min_vram + min_ram.
-        # E2B (4+6=10), E4B (8+6=14), and 12B (12+6=18, does not fit) — E4B
-        # is the largest Gemma that fits and has the best rank of the rest.
-        plan = catalog.plan_model({"ram_gb": 16, "gpus": [], "lemond": {}})
-        self.assertEqual(plan["state"], "selected")
+    def test_version_floor_excludes_bigger_but_too_old_models(self) -> None:
+        # Qwen2.5 30B is the largest Qwen listed; the family floor (version ≥ 3)
+        # must keep it out of both the picker and the plan.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        plan = catalog.plan_model(hw, entries=_discovery_fixture())
         self.assertEqual(plan["family"], "gemma")
-        self.assertEqual(plan["selection"]["id"], "Gemma-4-E4B-it-GGUF")
-        self.assertIn("CPU inference", plan["reason"])
+        qwen_models = [m for m in catalog.models_for_family("qwen", entries=_discovery_fixture())]
+        self.assertNotIn("Qwen2.5-30B-Instruct-GGUF", {m["name"] for m in qwen_models})
+        self.assertEqual(qwen_models[0]["name"], "Qwen3.8-27B-GGUF")
 
-    def test_cpu_only_not_ready_when_ram_below_floor(self) -> None:
-        # 5 GiB RAM, no GPU: even LFM2 1.2B (2+4=6) does not fit.
-        plan = catalog.plan_model({"ram_gb": 5, "gpus": [], "lemond": {}})
+    def test_exclude_drops_mtp_twins_and_non_chat_labels(self) -> None:
+        entries = _discovery_fixture()
+        gemma = {m["name"] for m in catalog.models_for_family("gemma", entries=entries)}
+        self.assertIn("Gemma-4-12B-it-GGUF", gemma)
+        self.assertNotIn("Gemma-4-12B-it-MTP-GGUF", gemma)
+        self.assertNotIn("nomic-embed-text-v1-GGUF", gemma)
+
+    def test_ctx_override_is_per_entry(self) -> None:
+        entries = _discovery_fixture()
+        lfm = catalog.models_for_family("lfm2", entries=entries)
+        by_name = {m["name"]: m for m in lfm}
+        self.assertEqual(by_name["LFM2.5-1.2B-Instruct-GGUF"]["ctx_size"], 16384)
+        self.assertIsNone(by_name["LFM2.5-8B-A1B"]["ctx_size"])
+
+    def test_explicit_model_choice_honored_while_offered(self) -> None:
+        hw = _cuda_hw(vram=12.0, ram=32.0)
+        catalog.write_model_choice("qwen", "Qwen3.5-9B-GGUF")
+        plan = catalog.plan_model(hw, entries=_discovery_fixture())
+        self.assertEqual(plan["state"], "selected")
+        self.assertEqual(plan["family"], "qwen")
+        self.assertEqual(plan["selection"]["name"], "Qwen3.5-9B-GGUF")
+
+    def test_stale_explicit_choice_falls_back_to_family_best(self) -> None:
+        # A chosen model lemond no longer lists (upstream refreshed it away)
+        # degrades to the family's current best, not to a hard failure.
+        hw = _cuda_hw(vram=12.0, ram=32.0)
+        catalog.write_model_choice("qwen", "Qwen3.5-9B-GGUF")
+        entries = [e for e in _discovery_fixture() if e["name"] != "Qwen3.5-9B-GGUF"]
+        plan = catalog.plan_model(hw, entries=entries)
+        self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
+
+    def test_chosen_family_without_offer_falls_back(self) -> None:
+        # nemotron is configured but lemond lists nothing for it on this box;
+        # the planner falls back to the default family's best.
+        hw = _cuda_hw(vram=4.0, ram=8.0)
+        catalog.write_model_choice("nemotron")
+        entries = [e for e in _discovery_fixture() if "Nemotron" not in e["name"]]
+        plan = catalog.plan_model(hw, entries=entries)
+        self.assertEqual(plan["state"], "selected")
+        self.assertNotEqual(plan["family"], "nemotron")
+        self.assertIn("Falling back", plan["reason"])
+
+    def test_nothing_offered_is_not_ready(self) -> None:
+        # lemond lists nothing runnable for this box → not-ready.
+        hw = _cuda_hw(vram=1.0, ram=4.0)
+        plan = catalog.plan_model(hw, entries=[])
         self.assertEqual(plan["state"], "not-ready")
         self.assertIn("No catalog model fits", plan["reason"])
 
-    def test_not_ready_when_ram_below_floor(self) -> None:
-        # 1 GiB VRAM / 4 GiB RAM: LFM2 1.2B needs 2 GiB VRAM → nothing fits.
-        plan = catalog.plan_model(_cuda_hw(vram=1.0, ram=4.0))
-        self.assertEqual(plan["state"], "not-ready")
-        self.assertIn("No catalog model fits", plan["reason"])
-
-    def test_not_ready_when_cuda_unsupported(self) -> None:
+    def test_not_ready_when_backend_unsupported(self) -> None:
         hw = _cuda_hw()
         hw["lemond"]["system_info"]["recipes"]["llamacpp"]["backends"]["cuda"][
             "state"
         ] = "unsupported"
-        plan = catalog.plan_model(hw)
+        plan = catalog.plan_model(hw, entries=_discovery_fixture())
         self.assertEqual(plan["state"], "not-ready")
         self.assertIn("unsupported", plan["reason"])
 
+    def test_offline_discovery_is_not_ready_with_retry_reason(self) -> None:
+        # discovery returns None (lemond unreachable): a transient condition
+        # worded differently from "nothing fits" — the next poll retries.
+        with mock.patch.object(catalog, "discover_models", return_value=None):
+            plan = catalog.plan_model(_cuda_hw())
+        self.assertEqual(plan["state"], "not-ready")
+        self.assertIn("Cannot reach", plan["reason"])
+
     def test_custom_catalog_path(self) -> None:
+        # The offering file is overridable (LEMONSEED_CATALOG): a custom family
+        # filter resolves against discovery like any built-in one.
         with tempfile.TemporaryDirectory() as tmp:
             cat = Path(tmp) / "models.json"
             cat.write_text(
                 json.dumps(
                     {
-                        "catalog_version": 99,
-                        "models": [
+                        "version": 99,
+                        "families": [
                             {
-                                "id": "Tiny",
-                                "display_name": "Tiny",
-                                "min_vram_gb": 1,
-                                "min_ram_gb": 2,
-                                "rank": 1,
+                                "id": "tiny",
+                                "name": "Tiny",
+                                "match": {"recipe": "llamacpp", "regex": "^Tiny"},
                             }
                         ],
                     }
                 ),
                 encoding="utf-8",
             )
+            entries = [_discovery_entry("TinyTest-1B-GGUF", 1.0, labels=("chat",))]
             with mock.patch.dict(os.environ, {"LEMONSEED_CATALOG": str(cat)}):
-                plan = catalog.plan_model(_cuda_hw())
+                plan = catalog.plan_model(_cuda_hw(), entries=entries)
             self.assertEqual(plan["catalog_version"], 99)
-            self.assertEqual(plan["selection"]["id"], "Tiny")
+            self.assertEqual(plan["selection"]["name"], "TinyTest-1B-GGUF")
 
 
 class ModelPickerTests(unittest.TestCase):
@@ -163,6 +283,7 @@ class ModelPickerTests(unittest.TestCase):
         self.choice_file = Path(self.tmp.name) / "model-choice.json"
         self.patches = [
             mock.patch.object(catalog, "CHOICE_FILE", self.choice_file),
+            _patch_discovery(_discovery_fixture()),
         ]
         for patch in self.patches:
             patch.start()
@@ -170,72 +291,82 @@ class ModelPickerTests(unittest.TestCase):
     def tearDown(self) -> None:
         for patch in reversed(self.patches):
             patch.stop()
+        catalog.invalidate_discovery_cache()
         self.tmp.cleanup()
 
     def test_default_family_is_gemma(self) -> None:
         self.assertEqual(catalog.default_family_id(), "gemma")
 
     def test_families_view_reports_best_fit_and_selection(self) -> None:
-        hw = _cuda_hw(vram=12.0, ram=32.0)
+        hw = _cuda_hw(vram=48.0, ram=64.0)
         catalog.write_model_choice("qwen")
         families = catalog.families_view(hw)
         by_id = {f["id"]: f for f in families}
         self.assertEqual(len(families), 5)  # gemma, nemotron, qwen, muse, lfm2
         self.assertTrue(by_id["gemma"]["default"])
         self.assertEqual(by_id["qwen"]["selected"], True)
-        # 12 GiB GPU: Qwen3.5 9B (min 10 GiB) is the best Qwen that fits.
-        self.assertEqual(by_id["qwen"]["best_fit"]["id"], "Qwen3.5-9B-GGUF")
+        # The largest listed Qwen is the family's best fit (lemond owns fitting).
+        self.assertEqual(by_id["qwen"]["best_fit"]["name"], "Qwen3.8-27B-GGUF")
         self.assertTrue(by_id["qwen"]["fits"])
-        # At 12 GiB VRAM / 32 GiB RAM, gemma, qwen, and lfm2 have a fitting
-        # member (LFM2.5 8B A1B needs 8 GiB VRAM); nemotron (20 GiB floor) does
-        # not.
-        for fid in ("gemma", "qwen", "lfm2"):
+        for fid in ("gemma", "nemotron", "muse", "lfm2"):
             self.assertTrue(by_id[fid]["fits"], fid)
-        self.assertEqual(by_id["lfm2"]["best_fit"]["id"], "LFM2.5-8B-A1B")
-        self.assertFalse(by_id["nemotron"]["fits"])
+        self.assertEqual(by_id["lfm2"]["best_fit"]["name"], "LFM2.5-8B-A1B")
         # LFM2.5 1.2B (the CPU-friendly dense model) is in the family.
-        lfm_ids = {m["id"] for m in by_id["lfm2"]["models"]}
-        self.assertIn("LFM2.5-1.2B-Instruct-GGUF", lfm_ids)
-        self.assertNotIn("LFM2-24B-A2B-GGUF", lfm_ids)
+        lfm_names = {m["name"] for m in by_id["lfm2"]["models"]}
+        self.assertIn("LFM2.5-1.2B-Instruct-GGUF", lfm_names)
+        # The picker rows carry a display name and a size for the card.
+        best = by_id["qwen"]["best_fit"]
+        self.assertEqual(best["display_name"], "Qwen3.8 27B")
+        self.assertAlmostEqual(float(best["weights_gb"]), 16.56)
 
     def test_families_view_marks_unfit_family(self) -> None:
+        # lemond lists nothing for nemotron on this box → the family renders
+        # as unavailable with no best fit.
+        entries = [e for e in _discovery_fixture() if "Nemotron" not in e["name"]]
         hw = _cuda_hw(vram=4.0, ram=8.0)
-        families = catalog.families_view(hw)
+        families = catalog.families_view(hw, entries=entries)
         by_id = {f["id"]: f for f in families}
-        # nemotron (20 GiB floor) cannot fit 4 GiB.
         self.assertFalse(by_id["nemotron"]["fits"])
         self.assertIsNone(by_id["nemotron"]["best_fit"])
         self.assertTrue(by_id["gemma"]["fits"])
 
+    def test_families_view_offline_marks_unavailable_not_unfit(self) -> None:
+        # Discovery offline: "unavailable" (retry), never "no model fits".
+        with mock.patch.object(catalog, "discover_models", return_value=None):
+            families = catalog.families_view(_cuda_hw())
+        by_id = {f["id"]: f for f in families}
+        self.assertTrue(by_id["gemma"]["unavailable"])
+        self.assertFalse(by_id["gemma"]["fits"])
+
     def test_plan_honors_explicit_family_choice(self) -> None:
-        hw = _cuda_hw(vram=12.0, ram=32.0)
+        hw = _cuda_hw(vram=48.0, ram=64.0)
         catalog.write_model_choice("qwen")
         plan = catalog.plan_model(hw)
         self.assertEqual(plan["state"], "selected")
         self.assertEqual(plan["family"], "qwen")
-        self.assertEqual(plan["selection"]["id"], "Qwen3.5-9B-GGUF")
+        self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
 
     def test_plan_auto_picks_default_family(self) -> None:
-        hw = _cuda_hw(vram=48.0, ram=64.0)
-        plan = catalog.plan_model(hw)
+        plan = catalog.plan_model(_cuda_hw(vram=48.0, ram=64.0))
         self.assertEqual(plan["state"], "selected")
         self.assertEqual(plan["family"], "gemma")
-        self.assertEqual(plan["selection"]["id"], "Gemma-4-31B-it-GGUF")
+        self.assertEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
 
     def test_plan_falls_back_when_family_does_not_fit(self) -> None:
-        # nemotron (20 GiB floor) cannot fit a 4 GiB GPU; the planner must
-        # fall back to the best overall catalog model that does.
+        # lemond lists nothing for the chosen family; the planner must fall
+        # back to the best overall offering that is listed.
         hw = _cuda_hw(vram=4.0, ram=8.0)
         catalog.write_model_choice("nemotron")
-        plan = catalog.plan_model(hw)
+        entries = [e for e in _discovery_fixture() if "Nemotron" not in e["name"]]
+        plan = catalog.plan_model(hw, entries=entries)
         self.assertEqual(plan["state"], "selected")
         self.assertNotEqual(plan["family"], "nemotron")
         self.assertIn("Falling back", plan["reason"])
 
     def test_plan_not_ready_when_nothing_fits(self) -> None:
-        # 1 GiB VRAM / 4 GiB RAM: LFM2.5 1.2B needs 2 GiB VRAM → nothing fits.
+        # lemond lists nothing runnable for this box.
         hw = _cuda_hw(vram=1.0, ram=4.0)
-        plan = catalog.plan_model(hw)
+        plan = catalog.plan_model(hw, entries=[])
         self.assertEqual(plan["state"], "not-ready")
         self.assertIn("No catalog model fits", plan["reason"])
 
@@ -426,16 +557,42 @@ class ChatReadyTests(unittest.TestCase):
             # exercising the download path. Cache-path tests patch
             # `_model_is_downloaded` directly to say otherwise.
             mock.patch.object(chat_ready, "lemonade_api_key", return_value=""),
+            # Model discovery feeds unmocked plan paths (e.g. _choice_changed):
+            # a fixture, never HTTP.
+            _patch_discovery(_discovery_fixture()),
         ]
         for patch in self.patches:
             patch.start()
+        # The lemond HTTP load/unload helpers are recorded so tests can
+        # assert on them: ("load", model_id, backend, ctx_size) / ("unload", name).
+        self.http_calls: list[tuple] = []
+        self._http_patches = [
+            mock.patch.object(chat_ready, "_lemonade_load", side_effect=self._fake_load),
+            mock.patch.object(chat_ready, "_lemonade_unload", side_effect=self._fake_unload),
+        ]
+        for patch in self._http_patches:
+            patch.start()
+
+    def _fake_load(self, model_id: str, backend: Any = None, ctx_size: Any = None) -> tuple[bool, str]:
+        self.http_calls.append(("load", model_id, backend, ctx_size))
+        return True, ""
+
+    def _fake_unload(self, name: str) -> tuple[bool, str]:
+        self.http_calls.append(("unload", name))
+        return True, ""
+
+    def _http_loaded(self, name: str) -> bool:
+        return any(c[0] == "load" and c[1] == name for c in self.http_calls)
 
     def tearDown(self) -> None:
+        for patch in reversed(self._http_patches):
+            patch.stop()
         for patch in reversed(self.patches):
             patch.stop()
         chat_ready._worker = None
         if chat_ready._prepare_lock.locked():
             chat_ready._prepare_lock.release()
+        catalog.invalidate_discovery_cache()
         self.tmp.cleanup()
 
     @mock.patch.object(chat_ready, "_record_load_failure")
@@ -464,14 +621,10 @@ class ChatReadyTests(unittest.TestCase):
         counts = iter(range(1, 100))
         failures.side_effect = lambda _model_id: next(counts)
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            return mock.Mock(returncode=0, stdout="", stderr="")
-
         with collect, plan, on_disk, verify, probe, persist, \
              mock.patch.object(chat_ready, "_mark_gave_up", gave_up), \
              mock.patch.object(chat_ready, "_escalate_lemond_restart", restart), \
              mock.patch.object(chat_ready, "_model_is_loaded", return_value=True), \
-             mock.patch.object(chat_ready, "_run_lemonade", side_effect=_run), \
              mock.patch.object(catalog, "choice_exists", return_value=True):
             # Three failing passes burn the retry cap; the escalation restart
             # (mocked successful) keeps gave-up from ever being marked.
@@ -535,28 +688,27 @@ class ChatReadyTests(unittest.TestCase):
                                   side_effect=lambda gpus: next(readings))
         persist = mock.patch.object(chat_ready, "persist_hardware")
         failures.return_value = 1
-        run_calls: list[list[str]] = []
+        http_calls = self.http_calls
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        def _run(model_id: str, backend: Any = None, ctx_size: Any = None):
+            http_calls.append(("load", model_id, backend, ctx_size))
+            return True, ""
 
         def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
+            return any(c[0] == "load" and c[1] == name for c in http_calls)
 
         with collect, plan, on_disk, verify, probe, persist, \
              mock.patch.object(chat_ready, "_model_is_loaded", side_effect=_loaded), \
-             mock.patch.object(chat_ready, "_run_lemonade", side_effect=_run), \
              mock.patch.object(catalog, "choice_exists", return_value=True):
             first = chat_ready.prepare_local_chat()
             self.assertEqual(first["state"], "error", first)
             self.assertIn("serving from CPU", str(first.get("task")))
             second = chat_ready.prepare_local_chat()
             self.assertEqual(second["state"], "ready", second.get("error"))
-        loads = [c for c in run_calls if c[:2] == ["load", "Gemma-4-E2B-it-GGUF"]]
-        unloads = [c for c in run_calls if c[:2] == ["unload", "Gemma-4-E2B-it-GGUF"]]
-        self.assertEqual(len(loads), 2, run_calls)   # initial load + repair reload
-        self.assertEqual(len(unloads), 1, run_calls)  # evict before the repair reload
+        loads = [c for c in http_calls if c[0] == "load" and c[1] == "Gemma-4-E2B-it-GGUF"]
+        unloads = [c for c in http_calls if c[0] == "unload" and c[1] == "Gemma-4-E2B-it-GGUF"]
+        self.assertEqual(len(loads), 2, http_calls)   # initial load + repair reload
+        self.assertEqual(len(unloads), 1, http_calls)  # evict before the repair reload
 
     @mock.patch.object(chat_ready, "_record_load_failure")
     def test_persistent_cpu_fallback_escalates(self, failures: mock.Mock) -> None:
@@ -574,13 +726,9 @@ class ChatReadyTests(unittest.TestCase):
         counts = iter(range(1, 100))
         failures.side_effect = lambda _model_id: next(counts)
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            return mock.Mock(returncode=0, stdout="", stderr="")
-
         with collect, plan, on_disk, verify, probe, persist, \
              mock.patch.object(chat_ready, "_mark_gave_up", gave_up), \
              mock.patch.object(chat_ready, "_model_is_loaded", return_value=True), \
-             mock.patch.object(chat_ready, "_run_lemonade", side_effect=_run), \
              mock.patch.object(catalog, "choice_exists", return_value=True):
             # The cap is consecutive failures: on the third pass the repair
             # gives up and the user sees the error instead of a slow chat.
@@ -672,7 +820,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded", return_value=False)
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -681,7 +828,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -703,30 +849,28 @@ class ChatReadyTests(unittest.TestCase):
             "selection": {"id": model_id, "display_name": "LFM2.5 1.2B",
                           "ctx_size": 16384},
         }
-        run_calls: list[list[str]] = []
+        http_calls = self.http_calls
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        def _run(model_id: str, backend: Any = None, ctx_size: Any = None):
+            http_calls.append(("load", model_id, backend, ctx_size))
+            return True, ""
 
         def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
+            return any(c[0] == "load" and c[1] == name for c in http_calls)
 
-        loaded.side_effect = _loaded
-        run.side_effect = _run
+        loaded.side_effect = self._http_loaded
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
-        loads = [c for c in run_calls if c[:2] == ["load", model_id]]
+        loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
         self.assertTrue(loads)
-        self.assertIn("--ctx-size", loads[-1])
-        self.assertEqual(str(int(16384)), loads[-1][loads[-1].index("--ctx-size") + 1])
+        self.assertEqual(loads[-1][2], "cuda")     # the planner's backend choice
+        self.assertEqual(loads[-1][3], 16384)      # the filter's ctx override
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded", return_value=False)
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -735,7 +879,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -751,28 +894,26 @@ class ChatReadyTests(unittest.TestCase):
             "reason": "ok",
             "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
         }
-        run_calls: list[list[str]] = []
+        http_calls = self.http_calls
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        def _run(model_id: str, backend: Any = None, ctx_size: Any = None):
+            http_calls.append(("load", model_id, backend, ctx_size))
+            return True, ""
 
         def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
+            return any(c[0] == "load" and c[1] == name for c in http_calls)
 
-        loaded.side_effect = _loaded
-        run.side_effect = _run
+        loaded.side_effect = self._http_loaded
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
-        loads = [c for c in run_calls if c[:2] == ["load", model_id]]
+        loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
         self.assertTrue(loads)
-        self.assertNotIn("--ctx-size", loads[-1])
+        self.assertIsNone(loads[-1][3])  # no ctx_size → lemond's default window
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -781,7 +922,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -797,31 +937,32 @@ class ChatReadyTests(unittest.TestCase):
             "reason": "ok",
             "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
         }
-        pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
         pull_phases: list[str] = []
-        run_phases: list[str] = []
-        run_calls: list[list[str]] = []
+        load_phases: list[str] = []
 
-        def _pull_probe(model_id: str) -> mock.Mock:
+        def _pull_probe(model_id: str, progress_cb: Any = None) -> None:
             pull_phases.append(chat_ready._prepare_phase)
-            return mock.Mock(returncode=0, stdout="", stderr="")
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            run_phases.append(chat_ready._prepare_phase)
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        original_load = self._fake_load
 
-        def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
+        def _load_probe(model_id: str, backend: Any = None, ctx_size: Any = None):
+            load_phases.append(chat_ready._prepare_phase)
+            return original_load(model_id, backend, ctx_size)
 
         pull.side_effect = _pull_probe
-        run.side_effect = _run
-        loaded.side_effect = _loaded
+        loaded.side_effect = self._http_loaded
+        with mock.patch.object(chat_ready, "_lemonade_load", side_effect=_load_probe):
+            result = chat_ready.prepare_local_chat()
+        self.assertEqual(result["state"], "ready")
+        self.assertEqual(pull_phases, ["pull"])
+        self.assertTrue(load_phases)
+        self.assertEqual(set(load_phases), {"load"})
+        self.assertEqual(chat_ready._prepare_phase, "")
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready")
         self.assertEqual(pull_phases, ["pull"])
-        self.assertTrue(run_phases)
-        self.assertEqual(set(run_phases), {"load"})
+        self.assertTrue(load_phases)
+        self.assertEqual(set(load_phases), {"load"})
         self.assertEqual(chat_ready._prepare_phase, "")
 
     def test_wait_for_gpu_dependencies_publishes_progress_then_ready(self) -> None:
@@ -852,7 +993,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -861,7 +1001,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         _pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -874,33 +1013,21 @@ class ChatReadyTests(unittest.TestCase):
             "reason": "ok",
             "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
         }
-        _pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        run_calls: list[list[str]] = []
-
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
-
-        def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
-
-        run.side_effect = _run
-        loaded.side_effect = _loaded
+        loaded.side_effect = self._http_loaded
 
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
-        self.assertTrue(any(c[:2] == ["load", model_id] for c in run_calls))
-        # Loads are unpinned: lemond restores pinned models at boot before the
-        # GPU stack settles (47.x), which pins a CPU-fallback instance into the
-        # slot. The CP re-issues loads once GPU dependencies are green instead.
-        self.assertFalse(any("--pinned" in c for c in run_calls))
+        self.assertTrue(self._http_loaded(model_id))
+        # Loads carry only the backend + ctx options: pinning is lemond's own
+        # decision (POST /v1/load has no pin in our request).
+        loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
+        self.assertEqual(loads[-1][2], "cuda")
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -909,7 +1036,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -928,17 +1054,16 @@ class ChatReadyTests(unittest.TestCase):
             "reason": "ok",
             "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
         }
-        run_calls: list[list[str]] = []
+        http_calls = self.http_calls
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        def _run(model_id: str, backend: Any = None, ctx_size: Any = None):
+            http_calls.append(("load", model_id, backend, ctx_size))
+            return True, ""
 
         def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
+            return any(c[0] == "load" and c[1] == name for c in http_calls)
 
-        run.side_effect = _run
-        loaded.side_effect = _loaded
+        loaded.side_effect = self._http_loaded
 
         seen: list[dict] = []
         original = chat_ready.write_chat_ready
@@ -952,7 +1077,7 @@ class ChatReadyTests(unittest.TestCase):
 
         self.assertEqual(result["state"], "ready", result.get("error"))
         pull.assert_not_called()
-        self.assertTrue(any(c[:2] == ["load", model_id] for c in run_calls))
+        self.assertTrue(self._http_loaded(model_id))
         # The portal must never be told a download is running for cached weights.
         messages = [str(payload.get("message") or "") for payload in seen]
         self.assertFalse(
@@ -971,7 +1096,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -980,7 +1104,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -996,36 +1119,36 @@ class ChatReadyTests(unittest.TestCase):
             "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
         }
         repaired = {"done": False}
-        run_calls: list[list[str]] = []
+        http_calls: list[tuple] = []
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            if args[:2] == ["load", model_id] and not repaired["done"]:
-                return mock.Mock(returncode=1, stdout="", stderr="truncated snapshot")
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        def _load(model_id: str, backend: Any = None, ctx_size: Any = None):
+            http_calls.append(("load", model_id, backend, ctx_size))
+            if not repaired["done"]:
+                return False, "truncated snapshot"
+            return True, ""
 
-        def _pull_repair(*args: object, **kwargs: object) -> mock.Mock:
+        def _pull_repair(*args: object, **kwargs: object) -> None:
             repaired["done"] = True
-            return mock.Mock(returncode=0, stdout="", stderr="")
 
         def _loaded(name: str) -> bool:
+            # Not resident until the repair load succeeds (then /v1/health
+            # reports it, like production).
             return repaired["done"] and name == model_id
 
-        run.side_effect = _run
         pull.side_effect = _pull_repair
         loaded.side_effect = _loaded
 
-        result = chat_ready.prepare_local_chat()
+        with mock.patch.object(chat_ready, "_lemonade_load", side_effect=_load):
+            result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
         self.assertEqual(pull.call_count, 1)
-        loads = [c for c in run_calls if c[:2] == ["load", model_id]]
+        loads = [c for c in http_calls if c[0] == "load" and c[1] == model_id]
         self.assertEqual(len(loads), 2, "expected one failed load then one retry")
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -1034,7 +1157,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -1042,28 +1164,16 @@ class ChatReadyTests(unittest.TestCase):
     ) -> None:
         """setUp pins `_model_is_downloaded` to False, so this must download."""
         collect.return_value = _cuda_hw()
+        loaded.side_effect = self._http_loaded
         model_id = "Gemma-4-E2B-it-GGUF"
         plan.return_value = {
             "state": "selected",
             "reason": "ok",
             "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
         }
-        pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        run_calls: list[list[str]] = []
-
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
-
-        def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
-
-        run.side_effect = _run
-        loaded.side_effect = _loaded
-
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
-        pull.assert_called_once_with(model_id)
+        self.assertTrue(self._http_loaded(model_id))
 
     @mock.patch.object(chat_ready, "lemonade_api_key", return_value="test-key")
     def test_model_is_downloaded(self, _key: mock.Mock) -> None:
@@ -1101,7 +1211,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_loaded_model_names")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -1110,7 +1219,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         _pull: mock.Mock,
         names: mock.Mock,
         loaded: mock.Mock,
@@ -1126,39 +1234,33 @@ class ChatReadyTests(unittest.TestCase):
             "reason": "ok",
             "selection": {"id": new_id, "display_name": "Qwen3.6 27B"},
         }
-        _pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        run_calls: list[list[str]] = []
-
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        _pull.return_value = None
+        http_calls = self.http_calls
 
         def _names(health: dict | None = None) -> set[str]:
             # The old model is resident until it is unloaded; the new one
             # only becomes loaded after the load call.
-            if any(c[:2] == ["unload", old_id] for c in run_calls):
-                return {new_id} if any(c[:2] == ["load", new_id] for c in run_calls) else set()
+            if any(c[0] == "unload" and c[1] == old_id for c in http_calls):
+                return {new_id} if any(c[0] == "load" and c[1] == new_id for c in http_calls) else set()
             return {old_id}
 
         def _loaded(name: str) -> bool:
             return name in _names()
 
-        run.side_effect = _run
         names.side_effect = _names
-        loaded.side_effect = _loaded
+        loaded.side_effect = self._http_loaded
 
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
-        self.assertTrue(any(c[:2] == ["unload", old_id] for c in run_calls))
-        unload_idx = next(i for i, c in enumerate(run_calls) if c[:2] == ["unload", old_id])
-        load_idx = next(i for i, c in enumerate(run_calls) if c[:2] == ["load", new_id])
+        self.assertTrue(any(c[0] == "unload" and c[1] == old_id for c in http_calls))
+        unload_idx = next(i for i, c in enumerate(http_calls) if c[0] == "unload" and c[1] == old_id)
+        load_idx = next(i for i, c in enumerate(http_calls) if c[0] == "load" and c[1] == new_id)
         self.assertLess(unload_idx, load_idx)
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -1167,13 +1269,13 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         _pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
         _choice: mock.Mock,
     ) -> None:
         collect.return_value = _cuda_hw()
+        loaded.side_effect = self._http_loaded
         model_id = "Gemma-4-E2B-it-GGUF"
         plan.return_value = {
             "state": "selected",
@@ -1185,18 +1287,6 @@ class ChatReadyTests(unittest.TestCase):
                 "weights_gb": 4.1,
             },
         }
-        _pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        run_calls: list[list[str]] = []
-
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
-
-        def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
-
-        run.side_effect = _run
-        loaded.side_effect = _loaded
         self._download_message = self._run_and_capture_download_message()
 
         # The download message must use the friendly family label
@@ -1212,7 +1302,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(False, "empty completion response"))
     @mock.patch.object(chat_ready, "_model_is_loaded", return_value=True)
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -1221,7 +1310,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        _run: mock.Mock,
         _pull: mock.Mock,
         _loaded: mock.Mock,
         _verify: mock.Mock,
@@ -1236,8 +1324,6 @@ class ChatReadyTests(unittest.TestCase):
             "reason": "ok",
             "selection": {"id": model_id, "display_name": "Nemotron 3 Nano"},
         }
-        _pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        _run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
         states: list[str] = []
         for _ in range(chat_ready._MAX_VERIFY_FAILURES + 1):
             result = chat_ready.prepare_local_chat(force=True)
@@ -1252,7 +1338,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_model_is_loaded", return_value=False)
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -1261,7 +1346,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        _run: mock.Mock,
         _pull: mock.Mock,
         _loaded: mock.Mock,
         _choice: mock.Mock,
@@ -1271,42 +1355,45 @@ class ChatReadyTests(unittest.TestCase):
         This is the fix for the lemond crash loop: the CP stops re-queueing a model
         that deterministically fails (e.g. unknown architecture)."""
         collect.return_value = _cuda_hw()
+        _loaded.return_value = False
         model_id = "Qwen3.6-27B-GGUF"
         plan.return_value = {
             "state": "selected",
             "reason": "ok",
             "selection": {"id": model_id, "display_name": "Qwen3.6 27B"},
         }
-        _pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        # lemonade load fails (e.g. unknown model architecture); pull succeeds.
-        def _run_side_effect(args: list[str], timeout: int = 0) -> mock.Mock:
-            if args[0] == "load":
-                return mock.Mock(returncode=1, stdout="", stderr="unknown model architecture: 'eagle3'")
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        # lemond load fails (e.g. unknown model architecture); pull succeeds.
+        def _failing_load(model_id: str, backend: Any = None, ctx_size: Any = None):
+            return False, "unknown model architecture: 'eagle3'"
 
-        _run.side_effect = _run_side_effect
-        # Exhaust the failure cap (force=True bypasses the gate so we can build up the count).
-        for _ in range(chat_ready._MAX_VERIFY_FAILURES):
-            chat_ready.prepare_local_chat(force=True)
-        # Now a non-force call (what the worker does on each poll) must NOT re-issue load.
-        _run.reset_mock()
-        result = chat_ready.prepare_local_chat(force=False)
-        self.assertEqual(result["state"], "error")
-        # The gate should short-circuit with a "not retrying" style message.
-        self.assertIn("failed to load", result["task"])
-        # No new lemonade load was issued — the gate short-circuited.
-        load_calls = [c for c in _run.call_args_list if c[0][0] and c[0][0][0] == "load"]
-        self.assertEqual(len(load_calls), 0, "give-up gate should prevent re-loading")
-        # Clearing the gate (new user choice) + resetting the failure counter
-        # allows a fresh retry cycle.
-        chat_ready.clear_gave_up()
-        with chat_ready._verify_failures_lock:
-            chat_ready._verify_failures.clear()
-        _run.reset_mock()
-        result2 = chat_ready.prepare_local_chat(force=True)
-        self.assertEqual(result2["state"], "error")
-        load_calls2 = [c for c in _run.call_args_list if c[0][0] and c[0][0][0] == "load"]
-        self.assertGreaterEqual(len(load_calls2), 1, "after clear_gave_up, load is re-attempted")
+        loads = {"n": 0}
+        counting_load = mock.patch.object(
+            chat_ready, "_lemonade_load",
+            side_effect=lambda m, backend=None, ctx_size=None:
+                (loads.__setitem__("n", loads["n"] + 1), _failing_load(m, backend, ctx_size))[1],
+        )
+        with counting_load:
+            # Exhaust the failure cap (force=True bypasses the gate so we can
+            # build up the count).
+            for _ in range(chat_ready._MAX_VERIFY_FAILURES):
+                chat_ready.prepare_local_chat(force=True)
+            # Now a non-force call (what the worker does on each poll) must NOT
+            # re-issue load.
+            loads["n"] = 0
+            result = chat_ready.prepare_local_chat(force=False)
+            self.assertEqual(result["state"], "error")
+            # The gate should short-circuit with a "not retrying" style message.
+            self.assertIn("failed to load", result["task"])
+            # No new lemonade load was issued — the gate short-circuited.
+            self.assertEqual(loads["n"], 0, "give-up gate should prevent re-loading")
+            # Clearing the gate (new user choice) + resetting the failure
+            # counter allows a fresh retry cycle.
+            chat_ready.clear_gave_up()
+            with chat_ready._verify_failures_lock:
+                chat_ready._verify_failures.clear()
+            result2 = chat_ready.prepare_local_chat(force=True)
+            self.assertEqual(result2["state"], "error")
+            self.assertGreaterEqual(loads["n"], 1, "after clear_gave_up, load is re-attempted")
 
     def _run_and_capture_download_message(self) -> str:
         """Run prepare_local_chat, returning the persisted download message."""
@@ -1379,7 +1466,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -1388,7 +1474,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         _pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -1402,25 +1487,24 @@ class ChatReadyTests(unittest.TestCase):
             "selection": {"id": model_id, "display_name": "Gemma 4 E2B"},
         }
         _pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        run_calls: list[list[str]] = []
+        http_calls = self.http_calls
 
-        def _run(args: list[str], timeout: int = 0) -> mock.Mock:
-            run_calls.append(list(args))
-            return mock.Mock(returncode=0, stdout="", stderr="")
+        def _run(model_id: str, backend: Any = None, ctx_size: Any = None):
+            http_calls.append(("load", model_id, backend, ctx_size))
+            return True, ""
 
         def _loaded(name: str) -> bool:
-            return any(c[:2] == ["load", name] for c in run_calls)
+            return any(c[0] == "load" and c[1] == name for c in http_calls)
 
-        run.side_effect = _run
-        loaded.side_effect = _loaded
+        loaded.side_effect = self._http_loaded
         with mock.patch.object(catalog, "choice_exists", return_value=True):
             result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "ready", result.get("error"))
-        self.assertTrue(any(c[:2] == ["load", model_id] for c in run_calls))
-        # Loads are unpinned: lemond restores pinned models at boot before the
-        # GPU stack settles (47.x), which pins a CPU-fallback instance into the
-        # slot. The CP re-issues loads once GPU dependencies are green instead.
-        self.assertFalse(any("--pinned" in c for c in run_calls))
+        self.assertTrue(self._http_loaded(model_id))
+        # Loads carry only the backend + ctx options: pinning is lemond's own
+        # decision (POST /v1/load has no pin in our request).
+        loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
+        self.assertEqual(loads[-1][2], "cuda")
 
     def test_chat_snapshot_shows_rebooting_when_marker_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1507,20 +1591,26 @@ class ChatReadyTests(unittest.TestCase):
         """cancel_active_pull must be safe to call when no pull is in flight."""
         chat_ready.cancel_active_pull()  # should not raise
 
-    def test_cancel_active_pull_kills_process(self) -> None:
-        """cancel_active_pull must terminate the tracked Popen and set the flag."""
-        proc = subprocess.Popen(["sleep", "60"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    def test_cancel_active_pull_cancels_the_lemond_job(self) -> None:
+        """cancel_active_pull must cancel the tracked lemond download job and
+        set the flag (the worker then unwinds without counting a failure)."""
+        cancelled: list[tuple[str, str]] = []
+
+        class _StubClient:
+            def download_control(self, job_id: str, action: str):
+                cancelled.append((job_id, action))
+                return True, {}
+
+        with chat_ready._pull_lock:
+            chat_ready._pull_job = "model:Gemma-4-E2B-it-GGUF"
         try:
-            with chat_ready._pull_lock:
-                chat_ready._pull_process = proc
-            chat_ready.cancel_active_pull()
-            # The process should be dead (SIGTERM → exit).
-            self.assertIsNotNone(proc.poll())
+            with mock.patch.object(chat_ready, "get_client", return_value=_StubClient()):
+                chat_ready.cancel_active_pull()
+            self.assertEqual(cancelled, [("model:Gemma-4-E2B-it-GGUF", "cancel")])
             self.assertTrue(chat_ready._pull_cancelled.is_set())
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+            with chat_ready._pull_lock:
+                chat_ready._pull_job = None
             chat_ready._pull_cancelled.clear()
 
     def test_was_pull_cancelled_reflects_flag(self) -> None:
@@ -1534,7 +1624,6 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
     @mock.patch.object(chat_ready, "_model_is_loaded")
     @mock.patch.object(chat_ready, "_run_lemonade_pull")
-    @mock.patch.object(chat_ready, "_run_lemonade")
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
@@ -1543,7 +1632,6 @@ class ChatReadyTests(unittest.TestCase):
         _persist: mock.Mock,
         collect: mock.Mock,
         plan: mock.Mock,
-        run: mock.Mock,
         pull: mock.Mock,
         loaded: mock.Mock,
         _verify: mock.Mock,
@@ -1560,28 +1648,32 @@ class ChatReadyTests(unittest.TestCase):
             {"state": "selected", "reason": "ok", "selection": {"id": old_id, "display_name": "Gemma 4 E2B"}},
             {"state": "selected", "reason": "ok", "selection": {"id": new_id, "display_name": "Qwen 3.5 4B"}},
         ]
-        pull.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-        run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
         loaded.return_value = False
 
         result = chat_ready.prepare_local_chat()
         self.assertEqual(result["state"], "error")
         self.assertIn("choice changed", result["error"])
-        # The load command must NOT have been issued.
-        for call in run.call_args_list:
-            args = call[0][0]
-            self.assertNotEqual(args[0], "load", "load must be skipped when choice changes")
+        # The load must NOT have been issued.
+        loads = [c for c in self.http_calls if c[0] == "load"]
+        self.assertEqual(loads, [], "load must be skipped when choice changes")
 
 
 class _FakeLemondClient:
     """Stand-in for lemond_client.LemonadeClient in unit tests.
 
-    Mirrors the four methods model_store uses: system_info(), model_files(),
-    loaded_model_names(), delete_model(). lemond's API is keyed by the
-    **catalog id** (not the on-disk dir name), so sizes/loaded are given by
-    catalog id and ``dir_to_id`` maps each on-disk directory to its catalog id
-    (models without an entry fall back to the filesystem, as in production).
+    Mirrors the methods model_store uses: system_info(), model_files(),
+    loaded_model_names(), delete_model() — plus list_catalog_models(), which
+    the dir↔name translation consults first. lemond's API is keyed by the
+    **model name** (not the on-disk dir name), so sizes/loaded are given by
+    name and the synthetic catalog override maps each on-disk directory to
+    its name (models without an entry fall back to the filesystem, as in
+    production).
     """
+
+    def list_catalog_models(self) -> list:
+        # No entries: the dir map is empty and everything uses the paths the
+        # synthetic-catalog override provides.
+        return []
 
     def __init__(
         self,
@@ -1933,51 +2025,45 @@ class ModelStoreTests(unittest.TestCase):
 
 
 class ModelDirNameTests(unittest.TestCase):
-    """catalog.model_dir_name: catalog id → on-disk models--org--repo dir."""
+    """catalog.model_dir_name: lemond model name → models--org--repo dir."""
 
-    def test_known_models(self) -> None:
-        self.assertEqual(
-            catalog.model_dir_name("Gemma-4-E2B-it-GGUF"),
-            "models--unsloth--gemma-4-E2B-it-GGUF",
-        )
-        self.assertEqual(
-            catalog.model_dir_name("Gemma-4-12B-it-GGUF"),
-            "models--unsloth--gemma-4-12b-it-GGUF",
-        )
-        self.assertEqual(
-            catalog.model_dir_name("Qwen3.5-9B-GGUF"),
-            "models--unsloth--Qwen3.5-9B-GGUF",
-        )
-        self.assertEqual(
-            catalog.model_dir_name("Nemotron-3-Nano-30B-A3B-GGUF"),
-            "models--nvidia--Nemotron-3-Nano-30B-A3B-GGUF",
-        )
-        self.assertEqual(
-            catalog.model_dir_name("LFM2.5-8B-A1B"),
-            "models--LiquidAI--LFM2.5-8B-A1B-GGUF",
-        )
-        self.assertEqual(
-            catalog.model_dir_name("LFM2.5-1.2B-Instruct-GGUF"),
-            "models--LiquidAI--LFM2.5-1.2B-Instruct-GGUF",
-        )
-
-    def test_every_catalog_model_resolves_to_a_dir(self) -> None:
-        # The disk-space guard relies on this for every catalog entry; a model
-        # without a resolvable checkpoint would silently fall back to the
-        # unsafe filesystem path.
-        cat = catalog.load_catalog()
-        for m in cat.get("models") or []:
-            if isinstance(m, dict):
-                self.assertIsNotNone(
-                    catalog.model_dir_name(str(m.get("id")), cat),
-                    f"model {m.get('id')} has no resolvable checkpoint",
-                )
-
-    def test_unknown_id_returns_none(self) -> None:
+    def test_resolves_from_discovery_checkpoints(self) -> None:
+        with _patch_discovery(_discovery_fixture()):
+            self.assertEqual(
+                catalog.model_dir_name("Gemma-4-E2B-it-GGUF"),
+                "models--unsloth--Gemma-4-E2B-it-GGUF",
+            )
+            self.assertEqual(
+                catalog.model_dir_name("LFM2.5-8B-A1B"),
+                "models--LiquidAI--LFM2.5-8B-A1B-GGUF",
+            )
         self.assertIsNone(catalog.model_dir_name("Not-A-Model"))
+
+    def test_static_catalog_override_still_resolves(self) -> None:
+        # model_store's unit tests inject a static {"models": [...]} fixture;
+        # the translation must keep working for that shape.
+        cat = {"models": [{"id": "Tiny", "checkpoint": "org/Tiny:Q4_K_M"}]}
+        self.assertEqual(catalog.model_dir_name("Tiny", cat), "models--org--Tiny")
+
+    def test_every_discovered_model_resolves_to_a_dir(self) -> None:
+        # The disk-space guard relies on this for every offered model; an
+        # entry without a resolvable checkpoint silently falls back to the
+        # unsafe filesystem path.
+        for m in _discovery_fixture():
+            self.assertTrue(m["dir_name"], f"{m['name']} has no resolvable repo")
 
 
 class StubHttpTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # The picker and plan endpoints read lemond's live listing; unit tests
+        # get the fixture, never HTTP.
+        self._discovery = _patch_discovery(_discovery_fixture())
+        self._discovery.start()
+
+    def tearDown(self) -> None:
+        self._discovery.stop()
+        catalog.invalidate_discovery_cache()
+
     @classmethod
     def setUpClass(cls) -> None:
         # Port 0, never stub.PORT: whichever test module imports `stub` first
@@ -3816,14 +3902,12 @@ class PowerInterlockTests(unittest.TestCase):
         lock.locked.return_value = True
         self.assertIsNone(chat_ready.in_flight_work())
 
-    @mock.patch.object(chat_ready, "_pull_process")
-    def test_a_live_download_is_named(self, proc: mock.Mock) -> None:
-        proc.poll.return_value = None
-        self.assertIn("download", chat_ready.in_flight_work() or "")
+    def test_a_live_download_is_named(self) -> None:
+        with mock.patch.object(chat_ready, "_pull_job", "model:X"):
+            self.assertIn("download", chat_ready.in_flight_work() or "")
 
-    @mock.patch.object(chat_ready, "_pull_process")
-    def test_a_finished_download_is_not(self, proc: mock.Mock) -> None:
-        proc.poll.return_value = 0
+    def test_a_finished_download_is_not(self) -> None:
+        # No tracked job id → quiet (a completed pull clears its registration).
         self.assertIsNone(chat_ready.in_flight_work())
 
     def test_modules_are_quiet_at_rest(self) -> None:

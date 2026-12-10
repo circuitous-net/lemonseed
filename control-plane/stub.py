@@ -4712,6 +4712,7 @@ lights and no network, until someone presses the power button on the box.</p>
 <h2>Large Language Model</h2>
 <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
 <div id="model-cards" class="model-cards"></div>
+<p class="model-legend"><strong>Size</strong>: the overall size of the model — how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. <strong>Score</strong>: an overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0) and Lemonseed picks the best-scoring model your hardware can run.</p>
 </section>
 </div>
 <div class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat" tabindex="-1" hidden>
@@ -4820,17 +4821,25 @@ async function refreshChat() {{
 }}
 setInterval(refreshChat, 3000);
 
-function makeModelCard(name, desc, flag, selected, fits, onPick) {{
+function makeModelCard(name, desc, flag, selected, fits, onPick, meta) {{
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'model-card' + (selected ? ' selected' : '') + (fits ? '' : ' unfit');
   const nameEl = document.createElement('span');
   nameEl.className = 'model-card-name';
   nameEl.textContent = name;
+  card.appendChild(nameEl);
+  // Second line, small grey text: download/memory size and the whatmodel.sh
+  // quality score — so nobody has to know good from bad or old from new.
+  if (meta) {{
+    const metaEl = document.createElement('span');
+    metaEl.className = 'model-card-meta';
+    metaEl.textContent = meta;
+    card.appendChild(metaEl);
+  }}
   const descEl = document.createElement('span');
   descEl.className = 'model-card-desc';
   descEl.textContent = desc;
-  card.appendChild(nameEl);
   card.appendChild(descEl);
   if (flag) {{
     const flagEl = document.createElement('span');
@@ -4851,14 +4860,70 @@ async function loadModelPicker() {{
     cards.innerHTML = '';
     for (const family of data.families || []) {{
       const best = family.best_fit || {{}};
-      const size = best.weights_gb != null ? Number(best.weights_gb).toFixed(1) + ' GB' : '';
-      const name = [family.maker, family.name, size ? '(' + size + ')' : ''].filter(Boolean).join(' ');
+      // Second line carries size + quality score (whatmodel.sh); the title
+      // stays clean ("Google Gemma").
+      const bits = [];
+      if (best.weights_gb != null) bits.push('SIZE: ' + Number(best.weights_gb).toFixed(1) + 'GB');
+      if (best.score != null) bits.push('SCORE: ' + Math.round(Number(best.score)));
+      const meta = bits.join(' | ');
+      const name = [family.maker, family.name].filter(Boolean).join(' ');
       const desc = family.fits
         ? (family.description || '')
-        : 'No model from this family fits your hardware.';
-      cards.appendChild(makeModelCard(name, desc, family.flag, !!family.selected, !!family.fits, () => chooseFamily(family.id)));
+        : (family.unavailable
+            ? 'Model catalog is temporarily unavailable — retrying.'
+            : 'No model from this family fits your hardware.');
+      const card = makeModelCard(name, desc, family.flag, !!family.selected, !!family.fits, () => chooseFamily(family.id), meta);
+      card.dataset.family = family.id;
+      // Thin progress track on every card (invisible until this family's
+      // model is the one downloading/loading).
+      const track = document.createElement('span');
+      track.className = 'card-progress';
+      track.appendChild(document.createElement('span'));
+      card.appendChild(track);
+      cards.appendChild(card);
     }}
+    renderCardProgress(data.plan, data.download || {{}});
   }} catch (_err) {{}}
+}}
+
+// Real pull progress (P5.2 feedback): a thin bar inside the affected family's
+// card that grows through download AND load (the chat-ready percent covers
+// both). The track is always present; only visibility and fill change. Polls
+// every 3 s while work is in flight, then stops.
+let _cardProgressPoll = null;
+function stopCardProgressPoll() {{
+  if (_cardProgressPoll) {{ clearInterval(_cardProgressPoll); _cardProgressPoll = null; }}
+}}
+async function pollCardProgress() {{
+  try {{
+    const res = await portalFetch('/_lemonseed/api/models');
+    if (!res.ok) return;
+    const data = await res.json();
+    renderCardProgress(data.plan, data.download || {{}});
+  }} catch (_err) {{}}
+}}
+function renderCardProgress(plan, download) {{
+  const cards = document.getElementById('model-cards');
+  if (!cards) return;
+  for (const card of cards.querySelectorAll('.model-card')) {{
+    card.classList.remove('downloading');
+    const fill = card.querySelector('.card-progress > span');
+    if (fill) fill.style.width = '0%';
+  }}
+  const active = ['preparing'].includes(download.state) && download.progress != null;
+  if (!active) {{ stopCardProgressPoll(); return; }}
+  // Which card? The family of the plan's selection.
+  const sel = (plan || {{}}).selection || {{}};
+  const fam = String(sel.family || (plan || {{}}).family || '');
+  const target = [...cards.children].find(c => c.dataset.family === fam);
+  if (target) {{
+    target.classList.add('downloading');
+    const fill = target.querySelector('.card-progress > span');
+    if (fill) fill.style.width = Math.max(2, Math.min(100, Number(download.progress) || 0)) + '%';
+  }}
+  if (!_cardProgressPoll) {{
+    _cardProgressPoll = setInterval(pollCardProgress, 3000);
+  }}
 }}
 
 async function chooseFamily(family) {{
@@ -5730,14 +5795,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": f"unknown family: {family}"})
             return
         # Optional explicit model within the family (e.g. the QEMU e2e pins
-        # Gemma 12B for a deterministic pull regardless of box size).
+        # Gemma 12B for a deterministic pull regardless of box size). Validated
+        # against lemond's live listing — the offering is discovered, not
+        # hand-maintained (M9 P5.2).
         model_id = data.get("model_id")
         if isinstance(model_id, str):
             model_id = model_id.strip() or None
             if model_id is not None and family != "auto":
-                entries = [m for m in (catalog_.get("models") or []) if isinstance(m, dict)]
+                offered = catalog.models_for_family(family, catalog_)
                 if not any(
-                    m.get("id") == model_id and m.get("family") == family for m in entries
+                    m["name"] == model_id or m["raw_id"] == model_id for m in offered
                 ):
                     self._json(400, {"error": f"unknown model: {model_id}"})
                     return
@@ -6195,11 +6262,20 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_lemonseed/api/models":
             report = hardware.collect_hardware()
             hardware.persist_hardware(report)
+            chat_state = chat_ready.chat_snapshot()
             self._json(
                 200,
                 {
                     "families": catalog.families_view(report),
                     "plan": plan_model(report),
+                    # Real pull progress (P5.2): the picker renders this as a
+                    # live status row instead of the shell's Net bar.
+                    "download": {
+                        "state": chat_state.get("state"),
+                        "progress": chat_state.get("progress"),
+                        "message": chat_state.get("message"),
+                        "model_id": chat_state.get("model_id"),
+                    },
                 },
             )
             return

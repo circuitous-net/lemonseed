@@ -31,14 +31,21 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import catalog
 
-try:  # LemondClient is undefined when the SDK is absent (unit-test env).
+if TYPE_CHECKING:  # the real class, for annotations only
     from lemond_client import LemondClient
+
+try:  # LemondClient is undefined when the SDK is absent (unit-test env).
+    from lemond_client import LemondClient as _LemondClient
 except ImportError:  # noqa: BLE001
-    LemondClient = None  # type: ignore[assignment, misc]
+    _LemondClient = None  # type: ignore[assignment, misc]
+
+# Runtime alias (may be None without the SDK) — annotations use the
+# TYPE_CHECKING import above so they stay a class, not this variable.
+LemondClient = _LemondClient
 
 # When set, _catalog_id_for_dir and the loaded-set translation use this catalog
 # instead of the on-disk one. Unit tests inject a synthetic catalog whose dir
@@ -132,37 +139,62 @@ def _disk_space(
     return _free_bytes(models_dir)
 
 
-def _catalog_id_for_dir(name: str) -> Optional[str]:
-    """Catalog id whose on-disk directory is `name`, or None.
+def _dir_map_from_catalog(cat: dict[str, Any]) -> dict[str, str]:
+    """dir_key → model name for a static ``{"models": [...]}`` fixture.
 
-    lemond's HTTP API is keyed by the catalog id (e.g. ``Gemma-4-E2B-it-GGUF``),
-    *not* the on-disk directory name (``models--unsloth--gemma-4-E2B-it-GGUF``).
-    The disk-space guard walks directories, so it must translate each dir back
-    to its catalog id before calling ``model_files()`` / ``delete_model()`` —
-    passing a dir name yields 404/422 and forces the unsafe ``rmtree`` fallback.
+    Production uses lemond's own listing instead (``_lemond_dir_map``); this
+    path exists so unit tests can inject a synthetic catalog whose dir names
+    match the temp fixtures.
     """
-    cat = _catalog_override if _catalog_override is not None else catalog.load_catalog()
-    key = catalog.dir_key(name)
+    out: dict[str, str] = {}
     for m in cat.get("models") or []:
         if not isinstance(m, dict):
             continue
         expected = catalog.model_dir_name(str(m.get("id") or ""), cat)
-        if expected and catalog.dir_key(expected) == key:
-            return str(m.get("id"))
-    return None
+        if expected:
+            out[catalog.dir_key(expected)] = str(m.get("id"))
+    return out
+
+
+def _lemond_dir_map(client: Optional[LemondClient]) -> dict[str, str]:
+    """dir_key → canonical lemond model name, from lemond's own listing.
+
+    lemond stores each pulled model under ``models--<org>--<repo>`` derived
+    from the checkpoint's upstream repo id and keys its HTTP API by model
+    name — both come back in one listing call. An empty dict means "unknown"
+    (lemond unreachable): callers then fall back to the filesystem paths, as
+    with every other lemond fact.
+    """
+    if client is None:
+        # "Pure filesystem" mode explicitly requested: no lemond facts at all.
+        return {}
+    try:
+        entries = catalog.discover_models(client)
+    except Exception:  # noqa: BLE001 — a broken listing means "unknown"
+        return {}
+    if entries is None:
+        return {}
+    out: dict[str, str] = {}
+    for entry in entries:
+        if entry.get("dir_name") and entry.get("name"):
+            out[catalog.dir_key(entry["dir_name"])] = str(entry["name"])
+    return out
 
 
 def _model_size(
-    name: str, path: Path, client: Optional[LemondClient]
+    name: str,
+    path: Path,
+    client: Optional[LemondClient],
+    dir_map: Optional[dict[str, str]] = None,
 ) -> int:
     """On-disk size of a model, preferring lemond's file listing.
 
     `name` is the on-disk directory; the lemond API call is keyed by the
-    corresponding catalog id (translated here), falling back to a filesystem
-    walk when the id is unknown or lemond is unreachable.
+    canonical model name (translated via `dir_map`), falling back to a
+    filesystem walk when the name is unknown or lemond is unreachable.
     """
     if client is not None:
-        model_id = _catalog_id_for_dir(name)
+        model_id = (dir_map or {}).get(catalog.dir_key(name))
         if model_id is not None:
             files = client.model_files(model_id)
             if files is not None:
@@ -184,12 +216,15 @@ def _lemond_reachable(client: Optional[LemondClient]) -> bool:
 
 
 def _delete_model(
-    name: str, path: Path, client: Optional[LemondClient]
+    name: str,
+    path: Path,
+    client: Optional[LemondClient],
+    dir_map: Optional[dict[str, str]] = None,
 ) -> bool:
     """Delete a model, preferring lemond's API (unloads first if loaded).
 
     `name` is the on-disk directory; the lemond API call is keyed by the
-    corresponding catalog id.
+    canonical model name (translated via `dir_map`).
 
     **Safety rule:** a raw ``rmtree`` is only attempted when lemond is
     genuinely unreachable (client is None or system-info fails). When lemond
@@ -198,7 +233,7 @@ def _delete_model(
     running server — that leaves lemond's ``user_models.json`` stale and the
     model still appears in ``lemonade list`` with no files on disk.
     """
-    model_id = _catalog_id_for_dir(name)
+    model_id = (dir_map or {}).get(catalog.dir_key(name))
     if client is not None and model_id is not None:
         if client.delete_model(model_id):
             return True
@@ -232,12 +267,12 @@ def ensure_model_space(
       - `protect_name`, the single most-recent prior model kept as a fallback,
       - any model currently **loaded** in lemond (never evict a resident model).
 
-    `target_name` / `protect_name` are **catalog ids** (e.g.
+    `target_name` / `protect_name` are **lemond model names** (e.g.
     ``Gemma-4-E2B-it-GGUF``), not on-disk directory names. lemond stores each
     model under ``models--<org>--<repo>`` and its HTTP API is keyed by the
-    catalog id, so this function translates between the two (via
-    ``catalog.model_dir_name`` / ``_catalog_id_for_dir``) when it touches the
-    cache or calls the API.
+    model name, so this function translates between the two via the dir map
+    (from lemond's listing; unit tests may inject a static catalog) when it
+    touches the cache or calls the API.
 
     `client` is a LemondClient used for disk info, per-model sizes, the loaded
     set, and deletion; pass None (or a client that reports unreachable) to
@@ -280,27 +315,35 @@ def ensure_model_space(
 
     # Determine which entries are protected from eviction.
     entries = _model_entries(models_dir)
+    if _catalog_override is not None:
+        dir_map = _dir_map_from_catalog(_catalog_override)
+    else:
+        dir_map = _lemond_dir_map(client)
     for entry in entries:
-        entry["size_bytes"] = _model_size(entry["name"], entry["path"], client)
+        entry["size_bytes"] = _model_size(entry["name"], entry["path"], client, dir_map)
 
     # Never evict a model that lemond currently has resident. lemond reports
-    # loaded models by **catalog id**, but entries are keyed by on-disk dir
-    # name — translate each dir to its catalog id so the loaded set actually
-    # matches (a dir-name vs catalog-id mismatch would let us evict a live model).
-    _cat = _catalog_override if _catalog_override is not None else catalog.load_catalog()
+    # loaded models by **model name**, but entries are keyed by on-disk dir
+    # name — translate through the same map so the loaded set actually matches
+    # (a dir-name vs model-name mismatch would let us evict a live model).
+    reverse = {v: catalog.dir_key(k) for k, v in dir_map.items()}
 
     loaded: set[str] = set()
     if client is not None:
         for cid in client.loaded_model_names():
-            d = catalog.model_dir_name(cid, _cat)
+            d = reverse.get(cid)
+            if d is None and _catalog_override is not None:
+                d = catalog.model_dir_name(cid, _catalog_override)
             if d:
                 loaded.add(catalog.dir_key(d))
 
     # The target model's own on-disk directory (it may already be present when
-    # we re-pull / re-download it). The catalog id passed as `target_name` is
-    # *not* the dir name, so translate it — this is what previously protected
+    # we re-pull / re-download it). The name passed as `target_name` is *not*
+    # the dir name, so translate it — this is what previously protected
     # nothing and let the target be evicted.
-    target_dir = catalog.model_dir_name(target_name, _cat) if target_name else None
+    target_dir = reverse.get(target_name) if target_name else None
+    if target_dir is None and _catalog_override is not None and target_name:
+        target_dir = catalog.model_dir_name(target_name, _catalog_override)
 
     # The single most-recent prior model, kept as a fallback if the new
     # download fails. It must be a *real existing* directory that is neither
@@ -325,7 +368,7 @@ def ensure_model_space(
         entry_key = catalog.dir_key(entry["name"])
         if entry_key in protected or entry_key in loaded:
             continue
-        if not _delete_model(entry["name"], entry["path"], client):
+        if not _delete_model(entry["name"], entry["path"], client, dir_map):
             # A failed deletion is not fatal; we simply have less to reclaim.
             print(f"model-store: failed to evict {entry['name']}", flush=True)
             continue

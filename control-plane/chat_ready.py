@@ -61,9 +61,10 @@ _verify_failures_lock = threading.Lock()
 _gave_up_models: dict[str, str] = {}  # model_id -> hardware_ref that failed
 _gave_up_lock = threading.Lock()
 
-# Active `lemonade pull` subprocess — killed when the user switches model so
-# we don't finish downloading a model the user no longer wants.
-_pull_process: Optional[subprocess.Popen] = None
+# Active lemond download job id ("model:<name>") — cancelled over
+# /v1/downloads/control when the user switches model so we don't finish
+# downloading a model the user no longer wants.
+_pull_job: Optional[str] = None
 _pull_lock = threading.Lock()
 # What the prepare pass is doing while it holds the prepare lock: "pull",
 # "load", or "" (planning, state writes, the readiness verify). Plain str
@@ -73,6 +74,11 @@ _prepare_phase = ""
 # Set by cancel_active_pull so the worker can distinguish a user-initiated
 # cancellation from a genuine pull failure (and skip the retry counter).
 _pull_cancelled = threading.Event()
+
+# Pull-job poll cadence and overall ceiling. The job lives in lemond's
+# registry, so polling is cheap and survives CP restarts.
+_PULL_POLL_SEC = 2.0
+_PULL_TIMEOUT_SEC = 3600
 
 
 def _gave_up(model_id: str, href: Any) -> bool:
@@ -108,29 +114,26 @@ def clear_gave_up() -> None:
 
 
 def cancel_active_pull() -> None:
-    """Kill the in-flight `lemonade pull` so a model switch takes effect immediately.
+    """Cancel the in-flight lemond download job so a model switch takes effect
+    immediately.
 
-    Safe to call when no pull is active (no-op). The worker thread will see the
-    non-zero exit code, notice the cancel flag, and exit without counting the
-    failure against the retry cap; the next ``ensure_chat_worker`` call (from
-    the updated choice) starts a fresh pull for the new model.
+    Safe to call when no pull is active (no-op). The worker thread sees the
+    cancelled flag, stops polling without counting a failure against the retry
+    cap, and best-effort removes the terminal job from lemond's registry; the
+    next ``ensure_chat_worker`` call (from the updated choice) starts a fresh
+    pull for the new model.
     """
-    global _pull_process
     _pull_cancelled.set()
     with _pull_lock:
-        proc = _pull_process
-        _pull_process = None
-    if proc is not None and proc.poll() is None:
-        try:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-            print("chat-ready: cancelled active model pull (user switched model)", flush=True)
-        except OSError:
-            pass
+        job = _pull_job
+    if job:
+        client = get_client()
+        if client is not None:
+            # cancel → worker unwinds; remove drops it from the registry. A
+            # remove of a still-running job degrades to a second cancel, which
+            # is harmless — we only send remove after the poll loop exits.
+            client.download_control(job, "cancel")
+        print("chat-ready: cancelled active model pull (user switched model)", flush=True)
 
 
 def _default_state() -> dict[str, Any]:
@@ -242,11 +245,11 @@ def _workflow_for_state(state: str) -> str:
 def in_flight_work() -> Optional[str]:
     """A plain-language description of work a reboot would ruin, else ``None``.
 
-    Asked by the power controls before rebooting: a ``lemonade pull`` killed
+    Asked by the power controls before rebooting: a model download killed
     half-way leaves a truncated weights file that the next boot will try to
-    load. Reads ``Lock.locked()``, ``Popen.poll()`` and the phase marker only,
-    so the HTTP handler that asks can never end up waiting behind the work it
-    is asking about.
+    load. Reads ``Lock.locked()`` and the job-id marker only, so the HTTP
+    handler that asks can never end up waiting behind the work it is asking
+    about.
 
     The prepare lock alone is not the test (bare-metal review): the pass holds
     it through the *readiness verify* too, which is a read — refusing to reboot
@@ -260,8 +263,10 @@ def in_flight_work() -> Optional[str]:
         if _prepare_phase == "load":
             return "the Large Language Model is being loaded"
     with _pull_lock:
-        proc = _pull_process
-    if proc is not None and proc.poll() is None:
+        job = _pull_job
+    if job:
+        # A download job registered in lemond (e.g. started by a previous CP
+        # life) writes the weights volume even without an active prepare pass.
         return "a model download is running"
     return None
 
@@ -357,58 +362,145 @@ def _auto_plan_stale(hardware: dict[str, Any]) -> bool:
     return bool(current) and current != planned
 
 
-def _run_lemonade(args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
-    key = lemonade_api_key()
-    env = os.environ.copy()
-    if key:
-        env["LEMONADE_API_KEY"] = key
-    return subprocess.run(
-        ["lemonade", *args],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        env=env,
-    )
+def _client_or_raise() -> Any:
+    client = get_client()
+    if client is None:
+        raise RuntimeError("lemond client unavailable (SDK missing?)")
+    return client
 
 
-def _run_lemonade_pull(model_id: str) -> subprocess.CompletedProcess[str]:
-    """Run `lemonade pull` with the Popen tracked so a model switch can kill it."""
-    global _pull_process
-    key = lemonade_api_key()
-    env = os.environ.copy()
-    if key:
-        env["LEMONADE_API_KEY"] = key
-    proc = subprocess.Popen(
-        ["lemonade", "pull", model_id],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=env,
-    )
+def _pull_progress(payload: dict[str, Any]) -> tuple[bool, int]:
+    """Overall progress of a download-job snapshot.
+
+    ``percent`` is per-file; the whole-download fraction is cumulative bytes
+    over the expected total when lemond knows it. Returns (terminal, pct).
+    """
+    status = str(payload.get("status") or "")
+    if status == "completed" or payload.get("complete"):
+        return True, 100
+    # Resume credit: a re-pull counts bytes already on disk separately from
+    # newly-fetched ones — cumulative alone can then never reach the total
+    # (BM-2: stalled at 95% with ~5% pre-existing). Sum both candidates and
+    # cap sensibly.
+    total = payload.get("total_download_size")
+    cum = payload.get("cumulative_bytes_downloaded") or 0
+    prev = payload.get("bytes_previously_downloaded") or 0
+    if isinstance(total, int) and total > 0:
+        done = sum(v for v in (cum, prev) if isinstance(v, int) and v > 0)
+        return False, min(99, int(100 * done / total))
+    pct = payload.get("percent")
+    if isinstance(pct, (int, float)):
+        return status in ("cancelled", "error"), min(99, int(pct))
+    return False, 0
+
+
+def _run_lemonade_pull(model_id: str, progress_cb: Any = None) -> None:
+    """Download `model_id` as a server-owned lemond job; raise on failure.
+
+    The pull is started with ``{stream: true, subscribe: false}`` so it lands
+    in GET /v1/downloads immediately (the defaults block until completion and
+    never surface a job — see LEMONADE-26.md "P2 pre-flight verification").
+    `progress_cb(pct)` fires on each poll with an overall 0-100 percentage
+    that is monotonic (BM-2: resume credit + multi-file totals made the raw
+    fraction stall and regress). A user-initiated cancel raises
+    RuntimeError("pull cancelled…"), which the caller treats as non-failure.
+    """
+    global _pull_job
+    client = _client_or_raise()
+    snapshot, err = client.start_pull(model_id)
+    if snapshot is None:
+        raise RuntimeError(f"model download failed to start: {err}")
+    job_id = str(snapshot.get("id") or f"model:{model_id}")
     with _pull_lock:
-        _pull_process = proc
+        _pull_job = job_id
+    deadline = time.monotonic() + _PULL_TIMEOUT_SEC
+    best_pct = 0
+    empty_polls = 0
     try:
-        stdout, stderr = proc.communicate(timeout=3600)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        stdout, stderr = proc.communicate()
-        raise RuntimeError("lemonade pull timed out after 3600s")
+        while True:
+            if _pull_cancelled.is_set():
+                client.download_control(job_id, "cancel")
+                raise RuntimeError("pull cancelled (model switched)")
+            jobs = [j for j in client.downloads() if isinstance(j, dict) and j.get("id") == job_id]
+            payload = jobs[0] if jobs else None
+            if payload is None:
+                # The job vanished from the registry without a terminal state
+                # we observed (lemond prunes completed jobs). Decide by fact,
+                # not by the stale snapshot: did the weights actually land?
+                empty_polls += 1
+                if _model_is_downloaded(model_id):
+                    best_pct = 100
+                    break
+                if empty_polls > 3:
+                    # Genuinely gone and nothing downloaded — start over once;
+                    # lemond may have dropped it on a transient error.
+                    snapshot, err = client.start_pull(model_id)
+                    if snapshot is None:
+                        raise RuntimeError(f"model download failed to restart: {err}")
+                    empty_polls = 0
+            else:
+                empty_polls = 0
+                terminal, pct = _pull_progress(payload)
+                best_pct = max(best_pct, pct)
+                if progress_cb is not None and not terminal:
+                    try:
+                        progress_cb(best_pct)
+                    except Exception:  # noqa: BLE001 — a UI write must never kill the pull
+                        pass
+                status = str(payload.get("status") or "")
+                running = bool(payload.get("running"))
+                if terminal and not running:
+                    client.download_control(job_id, "remove")
+                    return
+                if status == "error" and not running:
+                    detail = str(payload.get("error") or "download failed")
+                    try:
+                        client.download_control(job_id, "remove")
+                    except Exception:  # noqa: BLE001 — registry hygiene only
+                        pass
+                    raise RuntimeError(f"model download failed: {detail}")
+                if status == "cancelled":
+                    # Cancelled by someone else (another client); not our failure.
+                    _pull_cancelled.set()
+                    raise RuntimeError("pull cancelled (model switched)")
+            if time.monotonic() >= deadline:
+                client.download_control(job_id, "cancel")
+                raise RuntimeError(f"model download timed out after {_PULL_TIMEOUT_SEC}s")
+            time.sleep(_PULL_POLL_SEC)
     finally:
         with _pull_lock:
-            if _pull_process is proc:
-                _pull_process = None
-    return subprocess.CompletedProcess(
-        args=["lemonade", "pull", model_id],
-        returncode=proc.returncode or 0,
-        stdout=stdout,
-        stderr=stderr,
-    )
+            if _pull_job == job_id:
+                _pull_job = None
+    # Success: one last monotonic bump so the UI lands on 100, not 95.
+    if progress_cb is not None:
+        try:
+            progress_cb(100)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _was_pull_cancelled() -> bool:
     """True when the pull was killed by cancel_active_pull (user switched model)."""
     return _pull_cancelled.is_set()
+
+
+def _lemonade_load(model_id: str, backend: str, ctx_size: Any) -> tuple[bool, str]:
+    """POST /v1/load with the planner's backend and any catalog context size."""
+    client = _client_or_raise()
+    return client.load_model(
+        model_id,
+        backend=backend,
+        ctx_size=int(ctx_size) if isinstance(ctx_size, int) and ctx_size > 0 else None,
+    )
+
+
+def _lemonade_unload(name: str) -> tuple[bool, str]:
+    """POST /v1/unload {model_name}; returns (ok, detail)."""
+    client = get_client()
+    if client is None:
+        return False, "lemond client unavailable"
+    ok = client.unload_model(name)
+    return ok, "" if ok else f"unload of {name} failed"
 
 
 def _choice_changed(model_id: str) -> bool:
@@ -547,10 +639,9 @@ def _unload_other_models(
     for name in sorted(_loaded_model_names(health_snapshot)):
         if name == model_id:
             continue
-        result = _run_lemonade(["unload", name], timeout=300)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout or "").strip()[:300]
-            print(f"chat-ready unload {name}: {detail or result.returncode}", flush=True)
+        ok, detail = _lemonade_unload(name)
+        if not ok:
+            print(f"chat-ready unload {name}: {detail}", flush=True)
 
 
 def _record_verify_failure(model_id: str) -> int:
@@ -849,10 +940,9 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                 step_message = f"{friendly} is already on disk{size_note} — loading it…"
                 step_task = f"Loading {model_id} onto the GPU"
             else:
-                # Coarse milestones around `lemonade pull`. lemond exposes no
-                # download-progress API (every candidate progress route 404s),
-                # so we can only report the size; live rate belongs to the NET
-                # throughput meter in the shell toolbar (ARCHITECTURE.md §11 backlog).
+                # Real download progress: the pull runs as a server-owned
+                # lemond job and each poll maps its cumulative-bytes fraction
+                # into this pass's 20-70 band.
                 step_message = f"Downloading {friendly} for your hardware{size_note}…"
                 step_task = f"{model_id} ({float(weights_gb):g} GB)" if weights_gb else model_id
             write_chat_ready(
@@ -870,6 +960,26 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                     href=href,
                 )
             )
+
+            def _pull_progress_cb(pct: int) -> None:
+                if on_disk:
+                    return  # no download expected; nothing to overwrite
+                write_chat_ready(
+                    _progress_payload(
+                        state="preparing",
+                        progress=min(70, 20 + max(0, min(100, pct)) // 2),
+                        message=f"Downloading {friendly}… {pct}%",
+                        workflow=workflow,
+                        task=step_task,
+                        model_id=model_id,
+                        display=display,
+                        reason=plan.get("reason"),
+                        error=None,
+                        plan=plan,
+                        href=href,
+                    )
+                )
+
             if not on_disk:
                 _prepare_phase = "pull"
                 # Guard against filling the user-data volume: verify there is room
@@ -885,20 +995,20 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                         client=get_client(),
                     )
                 _pull_cancelled.clear()
-                pull = _run_lemonade_pull(model_id)
-                if pull.returncode != 0:
-                    detail = (pull.stderr or pull.stdout or "").strip()[:500]
+                try:
+                    _run_lemonade_pull(model_id, progress_cb=_pull_progress_cb)
+                except RuntimeError as exc:
                     # A cancelled pull (user switched model) is not a real failure —
                     # don't count it against the retry cap; the new choice will
                     # spawn a fresh worker for the correct model.
                     if _was_pull_cancelled():
-                        raise RuntimeError("pull cancelled (model switched)")
+                        raise RuntimeError("pull cancelled (model switched)") from None
                     failures = _record_load_failure(model_id)
                     if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
                         _mark_gave_up(model_id, href)
-                    raise RuntimeError(f"lemonade pull failed: {detail or pull.returncode}")
+                    raise RuntimeError(f"model download failed: {exc}") from exc
                 # The user may have switched model while the pull was in flight and
-                # it happened to finish before we could kill it. Re-check the
+                # it happened to finish before we could cancel it. Re-check the
                 # choice so we don't load a model the user no longer wants.
                 if _choice_changed(model_id):
                     print(f"chat-ready: choice changed during pull; skipping load of {model_id}", flush=True)
@@ -935,11 +1045,10 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                 # lemond treats re-loading the same id as a no-op while it is
                 # resident; evicting it forces a fresh llama-server spawn,
                 # which is what re-runs CUDA init.
-                result = _run_lemonade(["unload", model_id], timeout=300)
-                if result.returncode != 0:
-                    detail = (result.stderr or result.stdout or "").strip()[:300]
+                ok, detail = _lemonade_unload(model_id)
+                if not ok:
                     print(
-                        f"chat-ready residency unload {model_id}: {detail or result.returncode}",
+                        f"chat-ready residency unload {model_id}: {detail}",
                         flush=True,
                     )
 
@@ -949,21 +1058,18 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             # instance into the llm slot. The CP re-issues the load once GPU
             # dependencies are green (probe above), so restore-at-boot buys
             # nothing and costs a silent fallback.
-            load_cmd = ["load", model_id, "--llamacpp", load_backend]
             # lemond defaults every llama.cpp load to its own 4096-token
             # serving context, which makes even a small model's chat clip on
-            # the first long message. A catalog entry may size the context
+            # the first long message. A family filter may size the context
             # deliberately (LFM2.5-1.2B: a native 32k window with tiny KV cost
             # from its hybrid attention) — pass it through so what we chose to
             # ship is what actually serves.
             ctx_size = selection.get("ctx_size")
-            if isinstance(ctx_size, int) and ctx_size > 0:
-                load_cmd += ["--ctx-size", str(ctx_size)]
-            load = _run_lemonade(load_cmd, timeout=600)
-            if load.returncode != 0 and on_disk:
-                # The catalog says the weights are on disk but lemond refused to
-                # load them (truncated or corrupted snapshot). One `pull` re-hashes
-                # and re-fetches only what is missing; then retry the load once.
+            load_ok, load_detail = _lemonade_load(model_id, load_backend, ctx_size)
+            if not load_ok and on_disk:
+                # lemond says the weights are on disk but refused to load them
+                # (truncated or corrupted snapshot). One `pull` re-hashes and
+                # re-fetches only what is missing; then retry the load once.
                 print(f"chat-ready: cached {model_id} would not load; pulling to repair", flush=True)
                 workflow = "Downloading the Large Language Model"
                 _prepare_phase = "pull"
@@ -982,20 +1088,22 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                         href=href,
                     )
                 )
-                repair = _run_lemonade_pull(model_id)
-                if repair.returncode != 0:
-                    detail = (repair.stderr or repair.stdout or "").strip()[:500]
-                    raise RuntimeError(
-                        f"lemonade repair pull failed: {detail or repair.returncode}"
-                    )
+                try:
+                    _run_lemonade_pull(model_id)
+                except RuntimeError as exc:
+                    if not _was_pull_cancelled():
+                        failures = _record_load_failure(model_id)
+                        if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
+                            _mark_gave_up(model_id, href)
+                        raise RuntimeError(f"model repair download failed: {exc}") from exc
+                    raise RuntimeError("pull cancelled (model switched)") from None
                 _prepare_phase = "load"
-                load = _run_lemonade(load_cmd, timeout=600)
-            if load.returncode != 0:
-                detail = (load.stderr or load.stdout or "").strip()[:500]
+                load_ok, load_detail = _lemonade_load(model_id, load_backend, ctx_size)
+            if not load_ok:
                 failures = _record_load_failure(model_id)
                 if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
                     _mark_gave_up(model_id, href)
-                raise RuntimeError(f"lemonade load failed: {detail or load.returncode}")
+                raise RuntimeError(f"lemonade load failed: {load_detail or 'unknown error'}")
 
             if not _model_is_loaded(model_id):
                 failures = _record_load_failure(model_id)

@@ -96,7 +96,15 @@ let
     host = "127.0.0.1";
     port = 13305;
     no_broadcast = true;
-    no_fetch_executables = true;
+    # BM-2 finding (open question #6 answered): with this flag on, lemond
+    # refuses ALL backend installs — container engines included ("Automatic
+    # backend install is disabled") — making the D43 destination unreachable.
+    # The owner's stance allows runtime downloads that don't sit on the boot
+    # path: backend/image installs happen only at an explicit install or load,
+    # never during startup, so the invariant that matters (CP + lemond +
+    # gateway come up untouched) is preserved with it off. Nix-built native
+    # bins remain on PATH regardless; lemond prefers them when reported.
+    no_fetch_executables = false;
     models_dir = modelsDir;
     max_loaded_models = 1;
     # Upstream ships auto_check_model_updates=true, which re-fetches a model
@@ -238,7 +246,9 @@ let
           .host = "127.0.0.1"
           | .port = 13305
           | .no_broadcast = true
-          | .no_fetch_executables = true
+          # BM-2 finding (open question #6): backend/container installs are
+          # refused while this is on; see the defaults comment above.
+          | .no_fetch_executables = false
           | .models_dir = $models
           | .auto_check_model_updates = false
           | .llamacpp.backend = $backend
@@ -305,6 +315,21 @@ in
         - "cpu": ships only the CPU build (QEMU smoke profile).
       '';
     };
+
+    containerEngine.docker = lib.mkOption {
+      type = lib.types.bool;
+      # On by default (D43 bring-up): the wiring only changes behavior when
+      # lemond itself offers a container engine for the detected device
+      # family, and BM-2 must exercise it as production will run.
+      default = true;
+      description = ''
+        Container-backend bring-up for lemond: adds the appliance docker group
+        to the lemond user and points CONTAINER_HOST at the module daemon's
+        socket, so lemond can offer/load its own container engines (D43). The
+        accepted risk is documented there: this gives the lemond account
+        root-equivalent control of the whole host container surface.
+      '';
+    };
   };
 
   config = {
@@ -315,7 +340,7 @@ in
       extraGroups = [
         "video"
         "render"
-      ];
+      ] ++ lib.optionals cfg.containerEngine.docker [ "docker" ];
     };
 
     environment.systemPackages = [
@@ -378,11 +403,14 @@ in
           "nvidia-persistenced.service"
         ];
       # Keep probes on PATH; lemond may still reset PATH to /usr/bin:/bin.
+      # The docker CLI is how engine discovery sees Docker (P5.3): without it
+      # every container backend reports "podman is not on PATH" and none is
+      # offered, even with the socket wired up.
       path = [
         pkgs.coreutils
         pkgs.pciutils
         pkgs.util-linux
-      ];
+      ] ++ lib.optionals cfg.containerEngine.docker [ pkgs.docker ];
       serviceConfig = {
         Type = "simple";
         User = "lemonseed-lemond";
@@ -406,6 +434,10 @@ in
           "XDG_CACHE_HOME=${cacheDir}"
           # PrivateTmp isolates /tmp and /var/tmp; keep scratch on @var instead.
           "TMPDIR=${tmpDir}"
+        ] ++ lib.optionals cfg.containerEngine.docker [
+          # Deterministic engine discovery: the module docker daemon's socket,
+          # already gated on this host by containerEngine.docker.
+          "CONTAINER_HOST=unix:///var/run/docker.sock"
         ];
         # '+' runs as root so we can create dirs/key, then drop privileges for start.
         ExecStartPre = [

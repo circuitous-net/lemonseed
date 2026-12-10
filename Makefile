@@ -217,6 +217,9 @@ check-image-pins:
 check-engine-pins:
 	"$(ROOT)/scripts/check-engine-pins.py"
 
+check-model-filters:
+	"$(ROOT)/scripts/check-model-filters.py" --check
+
 nix-gc:
 	"$(ROOT)/scripts/nix-gc.sh"
 

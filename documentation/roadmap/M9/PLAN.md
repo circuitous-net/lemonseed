@@ -485,6 +485,51 @@ the pinned release, so bumping the pin and refreshing the catalog land together.
 reviewed against the hand-written one; BM-2 pass. P5.3 carries the M10 decision
 point.
 
+> **As built (M9 P5.2, 2026-12-07):** the hand-curated catalog is gone.
+> `control-plane/catalog/models.json` is now a per-family **filter config**
+> (name regex + recipe + label requirements + optional `min_version`, the
+> user-facing description, optional per-entry `ctx_overrides`) and the
+> offering is **discovered at runtime** from lemond's runnability-filtered
+> `/api/v1/models?show_all=true` listing — lemond owns will-it-fit (D43), the
+> planner picks the largest listed family match. Upstream model generations
+> ship through the regex with no control-plane change; **registration is not
+> used** (D44's fallback became unnecessary once discovery replaced the pinned
+> names) and D41/D44's checkpoint verification became
+> `scripts/check-model-filters.py --check`, a build-time smoke test that every
+> family regex matches the pinned release's `server_models.json` (fail on
+> stale filters). Pull/load/unload run over lemond's HTTP job surface —
+> `POST /v1/pull {stream:true, subscribe:false}` → `GET /v1/downloads`
+> progress in the interstitial (real percentages) → cancel via
+> `/v1/downloads/control`; the ground truth for those semantics is recorded
+> in [`LEMONADE-26.md`](LEMONADE-26.md), "P2 pre-flight verification". Model
+> deletion stays with the high-water GC (`model_store.py`), whose dir↔name
+> translation now reads lemond's listing. `/internal/aliases` was dropped:
+> LiteLLM owns the friendly-name layer (owner decision). Verified: unit gates,
+> QEMU CPU smoke, and both D+ GPU-passthrough variants (weights resident on
+> amd 7059 MiB / nvidia 4360 MiB, chat through the new planner) — all green.
+> Diffusion families slot into the same filter config when that phase lands.
+
+> **As built (M9 P5.3, 2026-12-07 — CP side landed; runtime validation is
+> BM-2):** container bring-up wiring is in `lemond.nix`
+> (`lemonseed.lemond.containerEngine.docker`, default on): the lemond user
+> gains the appliance docker group (root-equivalent risk accepted, D43) and
+> the unit exports `CONTAINER_HOST=unix:///var/run/docker.sock` — evaluation-
+> pinned in both QEMU and production configs. The control plane's backend
+> policy is derived, never enumerated: `select_backend` reads
+> `recipes.llamacpp.backends[]` from system-info — vendor-native installed →
+> load with it; native unsupported **and** an installed container engine → the
+> container id (tier core > guest, gated on the docker-socket preflight);
+> otherwise the native choice is returned so the plan gate refuses loudly with
+> lemond's own `message`/`action` narrative in the portal reason. Verified by
+> unit tests; container pull behavior with `no_fetch_executables = true`
+> (open question #6) could not be exercised on available hardware — lemond's
+> device-family gate refuses container backends before any fetch decision
+> ("Unsupported GPU") — so it is the first BM-2 item. Native-pin retirement
+> (drop Vulkan from production once containers serve Strix Halo) is likewise
+> deferred to BM-2; the Nix-built CUDA/Vulkan binaries ship unchanged until
+> then, and `QEMU_MEM` note: GPU e2e variants run with `QEMU_MEM=8192` under
+> memory-cgroup-limited environments.
+
 ---
 
 ## P6 — Hermes (Application module)

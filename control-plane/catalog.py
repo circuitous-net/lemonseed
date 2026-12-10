@@ -1,71 +1,374 @@
-"""Model catalog, VRAM planner, and user model choice (M5 / M6.5)."""
+"""Model offering: family filters, runtime discovery, and user model choice.
+
+M9 P5.2 replaced the hand-curated model list (13 entries with pinned
+checkpoints, ranks, and VRAM tables) with a **runtime discovery** approach:
+the control plane carries only per-family *filters* — a name regex, a minimum
+model version, and the user-facing description (D44 as revised) — and lemond's
+own catalog supplies everything else. lemond already filters its listing by
+what can run on this hardware (recipes whose only backends are unsupported or
+guest-tier do not appear until they are installable) and reports each model's
+size, so the "best model for this box" is the largest family match lemond
+lists. A new upstream generation (Qwen3.9, Gemma 5, …) ships to users through
+the regex without any control-plane change; the build-time filter check
+(``scripts/check-model-filters.py``) fails the image build when a filter has
+gone stale against the pinned release.
+"""
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
 
 from hardware import max_gpu_vram_gb
 
-DEFAULT_CATALOG = Path(__file__).resolve().parent / "catalog" / "models.json"
+DEFAULT_OFFERING = Path(__file__).resolve().parent / "catalog" / "models.json"
+SCORES_PATH = Path(__file__).resolve().parent / "catalog" / "whatmodel-scores.json"
 
 # Durable user model choice (M6.5). Written by the control plane on user-data;
 # absent = "automatic" (the planner picks the default family).
 CHOICE_FILE = Path("/var/lib/lemonseed/model-choice.json")
 
+# Discovery TTL: how long one /api/v1/models listing serves repeated reads.
+# The picker and prepare passes both read; lemond answers in single-digit
+# milliseconds locally, but a portal page load can fire several calls.
+_DISCOVERY_TTL_SEC = 10.0
 
-def catalog_path() -> Path:
+_discovery_lock = threading.Lock()
+_discovery_cache: tuple[float, Optional[list[dict[str, Any]]]] = (0.0, None)
+
+
+def offering_path() -> Path:
     override = os.environ.get("LEMONSEED_CATALOG", "").strip()
-    return Path(override) if override else DEFAULT_CATALOG
+    return Path(override) if override else DEFAULT_OFFERING
 
 
 def load_catalog() -> dict[str, Any]:
-    path = catalog_path()
+    """The family filter config (families + match rules; no model list)."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(offering_path().read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
     except (OSError, json.JSONDecodeError) as exc:
-        return {"catalog_version": 0, "models": [], "error": str(exc)}
+        return {"version": 0, "families": [], "error": str(exc)}
+    return {"version": 0, "families": []}
 
+
+# --------------------------------------------------------------- discovery
+
+
+def discover_models(
+    client: Any = None,
+    *,
+    refresh: bool = False,
+) -> Optional[list[dict[str, Any]]]:
+    """lemond's model listing normalized for filtering, or None when offline.
+
+    Each entry:
+      name         canonical lemond model name for pull/load/unload calls
+                   (a listing id minus its ``builtin.`` prefix)
+      raw_id       the id exactly as lemond listed it
+      recipe       e.g. ``llamacpp``
+      labels       list[str]
+      size_gb      float or None (lemond omits size for user-registered models)
+      downloaded   bool
+      repo         Hugging Face repo id from the main checkpoint, or ""
+      dir_name     on-disk cache directory name (models--<org>--<repo>), or ""
+
+    The listing is already runnability-filtered by lemond — recipes whose only
+    backends are unsupported/guest-tier are hidden until installable — and it
+    carries each model's size, so this function deliberately adds no fitting
+    logic of its own (D43: the control plane never enumerates hardware).
+    """
+    global _discovery_cache
+    with _discovery_lock:
+        stamp, cached = _discovery_cache
+        if not refresh and cached is not None and time.monotonic() - stamp < _DISCOVERY_TTL_SEC:
+            return cached
+    if client is None:
+        try:
+            from lemond_client import get_client  # noqa: PLC0415 — optional dep
+
+            client = get_client()
+        except Exception:  # noqa: BLE001
+            client = None
+    listing = client.list_catalog_models() if client is not None else None
+    if listing is None:
+        return None
+    entries = [_normalize_entry(e) for e in listing]
+    with _discovery_lock:
+        _discovery_cache = (time.monotonic(), entries)
+    return entries
+
+
+def invalidate_discovery_cache() -> None:
+    """Drop the cached listing (tests; a user-model registration)."""
+    global _discovery_cache
+    with _discovery_lock:
+        _discovery_cache = (0.0, None)
+
+
+def _normalize_entry(raw: dict[str, Any]) -> dict[str, Any]:
+    raw_id = str(raw.get("id") or "")
+    name = re.sub(r"^builtin\.", "", raw_id)
+    repo = ""
+    checkpoints = raw.get("checkpoints")
+    main = ""
+    if isinstance(checkpoints, dict):
+        main = str(checkpoints.get("main") or "")
+    if not main:
+        main = str(raw.get("checkpoint") or "")
+    base = main.split(":", 1)[0]
+    parts = base.split("/", 1)
+    if len(parts) == 2 and parts[0] and parts[1]:
+        repo = base
+    labels = raw.get("labels")
+    size = raw.get("size")
+    return {
+        "name": name,
+        "raw_id": raw_id,
+        "recipe": str(raw.get("recipe") or ""),
+        "labels": [str(x) for x in labels] if isinstance(labels, list) else [],
+        "size_gb": float(size) if isinstance(size, (int, float)) and size else None,
+        "downloaded": bool(raw.get("downloaded")),
+        "repo": repo,
+        "dir_name": f"models--{parts[0]}--{parts[1]}" if repo else "",
+        "checkpoint": main,
+    }
+
+
+def _pretty_name(name: str) -> str:
+    """A human label from a catalog id: ``Gemma-4-E2B-it-GGUF`` → ``Gemma 4 E2B``."""
+    tokens = [t for t in name.replace("_", "-").split("-") if t]
+    drop = {"gguf", "hrx", "mtp", "it", "instruct"}
+    kept = [t for t in tokens if t.lower() not in drop]
+    return " ".join(kept) or name
+
+
+# ------------------------------------------------------- whatmodel scores
+
+_score_lock = threading.Lock()
+_scores_cache: tuple[float, Optional[dict[str, dict]]] = (0.0, None)
+_SCORES_TTL_SEC = 300.0
+
+
+def load_scores() -> Optional[dict[str, dict]]:
+    """The bundled whatmodel.sh score snapshot keyed by normalized id.
+
+    Fetched at release-build time by scripts/refresh-model-scores.py
+    (whatmodel.sh, CC BY-SA 4.0) so the offline appliance never calls out.
+    """
+    global _scores_cache
+    with _score_lock:
+        stamp, cached = _scores_cache
+        if cached is not None and time.monotonic() - stamp < _SCORES_TTL_SEC:
+            return cached
+    try:
+        data = json.loads(SCORES_PATH.read_text(encoding="utf-8"))
+        rows = data.get("models") if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        rows = None
+    result: Optional[dict[str, dict]] = None
+    if isinstance(rows, list) and rows:
+        result = {
+            normalize_model_key(str(m.get("id"))): m
+            for m in rows
+            if isinstance(m, dict) and m.get("id")
+        }
+    with _score_lock:
+        _scores_cache = (time.monotonic(), result)
+    return result
+
+
+def invalidate_scores_cache() -> None:
+    global _scores_cache
+    with _score_lock:
+        _scores_cache = (0.0, None)
+
+
+def normalize_model_key(name: str) -> str:
+    """Normalize a model name for score matching.
+
+    ``Gemma-4-12B-it-GGUF`` and whatmodel's ``gemma-4-12b`` must land on the
+    same key: lowercase, dots to dashes (Qwen3.8 → qwen3-8, LFM2.5 → lfm2-5 —
+    upstream writes version numbers with dashes too), drop file/recipe tokens.
+    Matching is then exact; a wrong-member fuzzy join would show one model's
+    score on another and we will not risk that for the sake of coverage.
+    """
+    lowered = name.lower().replace(".", "-")
+    tokens = [t for t in re.split(r"[^a-z0-9]+", lowered) if t]
+    drop = {"gguf", "hrx", "mtp", "it", "instruct"}
+    return "-".join(t for t in tokens if t not in drop)
+
+
+def _match_score(entry: dict[str, Any], scores: Optional[dict[str, dict]]) -> Optional[dict]:
+    """The whatmodel row for a discovered model, or None (unscored)."""
+    if not scores:
+        return None
+    return scores.get(normalize_model_key(entry["name"]))
+
+
+# ------------------------------------------------------------- family filters
+
+_VERSION_RE = re.compile(r"\d+(?:\.\d+)?")
+
+
+def _entry_version(entry: dict[str, Any], regex: re.Pattern[str]) -> Optional[float]:
+    """First version number after the family-regex match, or None.
+
+    ``Qwen3.8-27B-GGUF`` matched by /qwen/ → 3.8; a name with no number after
+    the family token has no version and fails any min_version requirement.
+    """
+    m = regex.search(f"{entry['name']} {entry['repo']}")
+    if not m:
+        return None
+    v = _VERSION_RE.search(m.string, m.end())
+    if not v:
+        return None
+    try:
+        return float(v.group(0))
+    except ValueError:  # pragma: no cover — regex guarantees a float
+        return None
+
+
+def matches_family(family: dict[str, Any], entry: dict[str, Any]) -> bool:
+    """True when a discovery entry satisfies one family's match block."""
+    m = family.get("match")
+    if not isinstance(m, dict):
+        return False
+    recipe = str(m.get("recipe") or "").strip()
+    if recipe and entry["recipe"] != recipe:
+        return False
+    required = m.get("labels")
+    if isinstance(required, list) and not set(str(x) for x in required) <= set(entry["labels"]):
+        return False
+    pattern = str(m.get("regex") or "").strip()
+    if not pattern:
+        return False
+    try:
+        regex = re.compile(pattern, re.IGNORECASE)
+    except re.error:
+        return False
+    text = f"{entry['name']} {entry['repo']}"
+    matched = regex.search(text)
+    if not matched:
+        return False
+    for excl in m.get("exclude") or []:
+        try:
+            if re.search(str(excl), text, re.IGNORECASE):
+                return False
+        except re.error:
+            continue
+    min_version = m.get("min_version")
+    if min_version is not None:
+        version = _entry_version(entry, regex)
+        try:
+            floor = float(min_version)
+        except (TypeError, ValueError):
+            floor = None
+        if floor is not None and (version is None or version < floor):
+            return False
+    return True
+
+
+def family_ctx_size(family: dict[str, Any], entry: dict[str, Any]) -> Optional[int]:
+    """Per-entry serving-context override from the family's ctx_overrides."""
+    for rule in family.get("ctx_overrides") or []:
+        if not isinstance(rule, dict):
+            continue
+        try:
+            regex = re.compile(str(rule.get("regex") or ""), re.IGNORECASE)
+        except re.error:
+            continue
+        if regex.search(entry["name"]):
+            size = rule.get("ctx_size")
+            if isinstance(size, int) and size > 0:
+                return size
+    return None
+
+
+def _family_models(family: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A family's discovery matches, best first, shaped for the portal.
+
+    "Best" is the highest whatmodel.sh quality score (BM-2 feedback: largest
+    is not best — Qwen3-Coder-Next out-sizes Qwen3.8 but scores lower);
+    unscored models rank by size after scored ones. Each row keeps the field
+    names the picker consumes (``weights_gb``, ``display_name``, ``id``,
+    ``score``).
+    """
+    scores = load_scores()
+    out: list[dict[str, Any]] = []
+    for entry in entries:
+        if not matches_family(family, entry):
+            continue
+        row = dict(entry)
+        # Picker/UI compatibility: the cards render display_name + weights_gb
+        # (the hand-curated catalog's field names); `family` rides on every
+        # selection row as it always has.
+        row["display_name"] = _pretty_name(entry["name"])
+        row["weights_gb"] = entry["size_gb"]
+        row["id"] = entry["name"]
+        row["family"] = str(family.get("id") or "")
+        wm = _match_score(entry, scores)
+        row["score"] = (
+            float(wm["score"]) if wm and isinstance(wm.get("score"), (int, float)) else None
+        )
+        row["ctx_size"] = family_ctx_size(family, entry)
+        out.append(row)
+    # Score first (higher is better); unscored after scored, size desc within.
+    out.sort(
+        key=lambda m: (
+            0 if m["score"] is not None else 1,
+            -(m["score"] or 0.0),
+            -(m["size_gb"] if m["size_gb"] is not None else 0.0),
+        )
+    )
+    return out
+
+
+# --------------------------------------------------------------- choice file
 
 def dir_key(name: str) -> str:
     """Comparison key for a ``models--<org>--<repo>`` directory name.
 
     The name on disk is minted by whatever downloaded the weights (lemond,
-    using the *upstream* repo id), not by us — so a catalog ``checkpoint`` whose
-    casing drifts from upstream is invisible to the download but fatal to the
+    using the *upstream* repo id), not by us — casing drift between our filter
+    config and upstream is invisible to the download but fatal to the
     disk-space guard, whose protected/loaded sets are compared against real
-    directory names. A miss there can evict the model we are about to download,
-    or one lemond has resident. Comparing casefolded makes that class of drift
-    harmless while the catalog stays the human-readable source of truth.
+    directory names. Comparing casefolded makes that class of drift harmless.
     """
     return str(name or "").casefold()
 
 
 def model_dir_name(model_id: str, catalog: Optional[dict[str, Any]] = None) -> Optional[str]:
-    """On-disk cache directory name for a catalog model id.
+    """On-disk cache directory name for a lemond model name.
 
-    lemond stores a pulled model under ``models--<org>--<repo>`` derived from the
-    catalog entry's ``checkpoint`` (``<org>/<repo>:<variant>`` → strip the
-    variant, case preserved, e.g. ``unsloth/gemma-4-E2B-it-GGUF:Q4_K_M`` →
-    ``models--unsloth--gemma-4-E2B-it-GGUF``). The catalog id (e.g.
-    ``Gemma-4-E2B-it-GGUF``) is *not* the directory name, so the disk-space
-    guard must translate between the two. Returns None when the id has no
-    checkpoint (caller falls back to the filesystem only).
+    With no explicit ``catalog`` (the production path) the answer comes from
+    discovery: lemond reports each entry's main checkpoint, whose
+    ``owner/repo`` mints the ``models--<org>--<repo>`` directory. Unit tests
+    may pass a static ``{"models": [...]}`` fixture where each row carries a
+    ``checkpoint``; production never does.
     """
-    cat = catalog if catalog is not None else load_catalog()
-    for m in cat.get("models") or []:
-        if isinstance(m, dict) and m.get("id") == model_id:
-            checkpoint = str(m.get("checkpoint") or "").strip()
-            if not checkpoint:
-                return None
-            base = checkpoint.split(":", 1)[0]
-            parts = base.split("/", 1)
-            if len(parts) == 2 and parts[0] and parts[1]:
-                return f"models--{parts[0]}--{parts[1]}"
-            return None
+    if catalog is not None:
+        for m in catalog.get("models") or []:
+            if isinstance(m, dict) and (m.get("id") == model_id or m.get("name") == model_id):
+                return _dir_from_checkpoint(str(m.get("checkpoint") or ""))
+        return None
+    for entry in discover_models() or []:
+        if entry["name"] == model_id or entry["raw_id"] == model_id:
+            return entry["dir_name"] or None
+    return None
+
+
+def _dir_from_checkpoint(checkpoint: str) -> Optional[str]:
+    base = checkpoint.split(":", 1)[0]
+    parts = base.split("/", 1)
+    if len(parts) == 2 and parts[0] and parts[1]:
+        return f"models--{parts[0]}--{parts[1]}"
     return None
 
 
@@ -140,67 +443,76 @@ def family_label(
     return None
 
 
-def models_for_family(family_id: str, catalog: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
-    """Catalog models of a family, best (highest rank) first."""
+def models_for_family(
+    family_id: str,
+    catalog: Optional[dict[str, Any]] = None,
+    entries: Optional[list[dict[str, Any]]] = None,
+) -> list[dict[str, Any]]:
+    """A family's offered models, best (largest) first.
+
+    With ``entries`` passed (unit-test seam) those are filtered; otherwise a
+    discovery round-trip runs. When lemond is unreachable the result is empty —
+    callers must treat that as "unknown", never as "family unavailable" for
+    destructive decisions.
+    """
     cat = catalog if catalog is not None else load_catalog()
-    models = [
-        m
-        for m in (cat.get("models") or [])
-        if isinstance(m, dict) and str(m.get("family") or "") == family_id
-    ]
-    return sorted(models, key=lambda m: int(m.get("rank") or 0), reverse=True)
+    family = next(
+        (f for f in (cat.get("families") or []) if isinstance(f, dict) and f.get("id") == family_id),
+        None,
+    )
+    if family is None:
+        return []
+    if entries is None:
+        entries = discover_models() or []
+    return _family_models(family, entries)
 
 
-def _fits(model: dict[str, Any], vram: float, ram: float, vram_known: bool) -> bool:
-    need_v = float(model.get("min_vram_gb") or 0)
-    need_r = float(model.get("min_ram_gb") or 0)
-    if vram_known:
-        # GPU present: weights in VRAM, system RAM covers OS + KV spillover.
-        return (vram + 1e-6 >= need_v) and (ram + 1e-6 >= need_r)
-    # No GPU (CPU-only): weights + KV + OS all live in system RAM.
-    return ram + 1e-6 >= need_v + need_r
+# ------------------------------------------------------------------ planner
 
 
 def best_fit_model(
     family_id: str,
     hardware: dict[str, Any],
     catalog: Optional[dict[str, Any]] = None,
+    entries: Optional[list[dict[str, Any]]] = None,
 ) -> Optional[dict[str, Any]]:
-    """Largest model of a family that fits the biggest GPU + system RAM.
+    """Largest model of a family lemond offers on this box.
 
-    Returns None when nothing in the family fits (the picker marks that
-    family as unavailable for this hardware).
+    lemond already fit-filters its listing (D43: it owns the will-it-fit
+    decision), so "best" is simply the largest listed match. Returns None when
+    nothing in the family is offered for this hardware.
     """
-    vram = max_gpu_vram_gb(hardware)
-    ram = float(hardware.get("ram_gb") or 0)
-    vram_known = vram > 0
-    fitting = [
-        m
-        for m in models_for_family(family_id, catalog)
-        if _fits(m, vram, ram, vram_known)
-    ]
-    if not fitting:
-        return None
-    # Lowest rank number = best model (rank 10 beats rank 45).
-    return min(fitting, key=lambda m: int(m.get("rank") or 0))
+    models = models_for_family(family_id, catalog, entries)
+    return models[0] if models else None
 
 
-def families_view(hardware: dict[str, Any]) -> list[dict[str, Any]]:
-    """Picker payload: one entry per family with the best-fit model for this box."""
-    catalog = load_catalog()
+def families_view(
+    hardware: dict[str, Any],
+    catalog: Optional[dict[str, Any]] = None,
+    entries: Optional[list[dict[str, Any]]] = None,
+) -> list[dict[str, Any]]:
+    """Picker payload: one entry per family with its offered models for this box."""
+    cat = catalog if catalog is not None else load_catalog()
     choice = read_model_choice()
+    offline = entries is None and discover_models() is None
     out: list[dict[str, Any]] = []
-    for family in catalog.get("families") or []:
+    for family in cat.get("families") or []:
         if not isinstance(family, dict):
             continue
         family_id = str(family.get("id") or "")
-        best = best_fit_model(family_id, hardware, catalog)
+        models = _family_models(
+            family, entries if entries is not None else discover_models() or []
+        )
+        best = models[0] if models else None
         out.append(
             {
                 **family,
-                "models": models_for_family(family_id, catalog),
+                "models": models,
                 "best_fit": best,
                 "fits": best is not None,
+                # Discovery offline: the picker must not read as "this family
+                # cannot fit" — that phrasing sends users to re-pick. Say why.
+                "unavailable": bool(offline and not models),
                 "selected": str(choice.get("family") or "auto") == family_id,
             }
         )
@@ -208,26 +520,22 @@ def families_view(hardware: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def resolve_plan_choice(
-    hardware: dict[str, Any], catalog: Optional[dict[str, Any]] = None
+    hardware: dict[str, Any],
+    catalog: Optional[dict[str, Any]] = None,
+    entries: Optional[list[dict[str, Any]]] = None,
 ) -> tuple[str, Optional[dict[str, Any]]]:
-    """(family_id, explicit model) the planner should honor, or ("auto", None).
-
-    An explicit model choice is honored only while it still fits; otherwise
-    fall back to the automatic default family.
-    """
+    """(family_id, explicit model) the planner should honor, or ("auto", None)."""
     cat = catalog if catalog is not None else load_catalog()
     choice = read_model_choice()
     family = str(choice.get("family") or "auto")
     model_id = choice.get("model_id")
     if family and family != "auto":
+        matches = models_for_family(family, cat, entries)
         if isinstance(model_id, str) and model_id:
-            for model in models_for_family(family, cat):
-                if model.get("id") == model_id:
-                    vram = max_gpu_vram_gb(hardware)
-                    ram = float(hardware.get("ram_gb") or 0)
-                    if _fits(model, vram, ram, vram > 0):
-                        return family, model
-        best = best_fit_model(family, hardware, cat)
+            for model in matches:
+                if model["name"] == model_id or model["raw_id"] == model_id:
+                    return family, model
+        best = matches[0] if matches else None
         if best is not None:
             return family, best
         # Chosen family has nothing that fits — return the family id with no
@@ -257,14 +565,108 @@ def _detected_vendors(hardware: dict[str, Any]) -> set[str]:
     return vendors
 
 
-def select_backend(hardware: dict[str, Any]) -> str:
-    """Pick the llamacpp backend to load with, from detected hardware.
+def _llamacpp_backends(hardware: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The llamacpp backends lemond reports for this host, keyed by id.
 
-    NVIDIA prefers CUDA; AMD prefers Vulkan (M6.4). The returned name is the
-    lemond backend id (``cuda`` / ``vulkan`` / ``cpu``) used both for the
-    planner gate and the ``lemonade load --llamacpp`` argument.
+    Each meta carries `state` (installed/installable/unsupported/…),
+    `tier` (core/experimental/guest) and `format` (native/container) —
+    the D43 contract: the control plane reads what lemond reports and adds
+    only policy on top.
+    """
+    info = ((hardware.get("lemond") or {}).get("system_info") or {})
+    backends = (
+        ((info.get("recipes") or {}).get("llamacpp") or {}).get("backends") or {}
+    )
+    return {k: v for k, v in backends.items() if isinstance(v, dict)}
+
+
+def _container_tool_ready() -> bool:
+    """True when the docker socket lemond's container engines need is present.
+
+    The appliance runs modules over the same daemon (docker.socket), so its
+    presence is the whole preflight — no hardware reasoning here.
+    """
+    return os.path.exists("/var/run/docker.sock")
+
+
+def _pick_container_backend(
+    installed: dict[str, dict[str, Any]],
+) -> Optional[str]:
+    """Highest-priority container backend lemond reports as installed.
+
+    Tier preference core > experimental > guest (upstream's own ordering);
+    gated on the container-tool preflight. Returns the backend id
+    (e.g. ``halobox``) or None.
+    """
+    if not _container_tool_ready():
+        return None
+    tier_rank = {"core": 0, "experimental": 1, "guest": 2}
+    candidates = [
+        (name, meta)
+        for name, meta in installed.items()
+        if str(meta.get("format") or "") == "container"
+    ]
+    if not candidates:
+        return None
+    candidates.sort(
+        key=lambda item: (
+            tier_rank.get(str(item[1].get("tier") or "guest"), 3),
+            item[0],
+        )
+    )
+    return candidates[0][0]
+
+
+def select_backend(hardware: dict[str, Any]) -> str:
+    """Pick the llamacpp backend to load with, from what lemond reports.
+
+    Preference order (D43): the vendor's native backend when installed
+    (NVIDIA CUDA, AMD Vulkan — the Nix-built production path), then a
+    container engine lemond itself has installed and offers for this host
+    (the destination: new upstream engines arrive as installable containers,
+    no repackaging), then CPU. Vendor inference survives only as the
+    fallback for hardware fixtures without system-info.
     """
     vendors = _detected_vendors(hardware)
+    native_preference: list[str] = []
+    if "nvidia" in vendors:
+        native_preference.append("cuda")
+    if "amd" in vendors:
+        native_preference.append("vulkan")
+
+    backends = _llamacpp_backends(hardware)
+    if backends:
+        installed = {
+            name: meta
+            for name, meta in backends.items()
+            if str(meta.get("state") or "") == "installed"
+        }
+        native_reported = next(
+            (cand for cand in native_preference if cand in backends), None
+        )
+        if native_reported is not None:
+            # The vendor's own backend is lemond's primary answer. Installed →
+            # load with it; unsupported/installable → return it anyway so the
+            # plan gate refuses loudly WITH lemond's narrative (silently
+            # re-routing to CPU is the exact regression the residency guard
+            # exists for) — unless an installed container engine can take
+            # over, which is the retirement endgame (D43).
+            meta = backends.get(native_reported) or {}
+            if str(meta.get("state") or "") == "installed":
+                return native_reported
+            if str(meta.get("state") or "") == "unsupported":
+                container = _pick_container_backend(installed)
+                if container is not None:
+                    return container
+            return native_reported
+        # No vendor-native backend in lemond's report (e.g. a box whose only
+        # engines are containers): best installed container, then CPU.
+        container = _pick_container_backend(installed)
+        if container is not None:
+            return container
+        if "cpu" in installed:
+            return "cpu"
+
     if "nvidia" in vendors:
         return "cuda"
     if "amd" in vendors:
@@ -272,99 +674,105 @@ def select_backend(hardware: dict[str, Any]) -> str:
     return "cpu"
 
 
-def plan_model(hardware: dict[str, Any]) -> dict[str, Any]:
-    """Pick the highest-ranked catalog entry that fits the largest single GPU."""
-    catalog = load_catalog()
-    models = catalog.get("models") or []
+def plan_model(
+    hardware: dict[str, Any],
+    catalog: Optional[dict[str, Any]] = None,
+    entries: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Pick the model to serve: the user's choice, else the default family's
+    largest offering, else a cross-family fallback."""
+    cat = catalog if catalog is not None else load_catalog()
+    if entries is None:
+        discovered = discover_models()
+        offline = discovered is None
+        entries = discovered or []
+    else:
+        offline = False
     vram = max_gpu_vram_gb(hardware)
     ram = float(hardware.get("ram_gb") or 0)
     backend = select_backend(hardware)
     backend_state = _llamacpp_backend_state(hardware, backend)
 
     if backend_state in ("installable", "unsupported"):
+        # Surface lemond's own narrative (P5.3): the portal shows WHY the
+        # backend is not loadable — a missing container tool, an old kernel,
+        # an uninstalled engine — instead of a generic error.
+        meta = _llamacpp_backends(hardware).get(backend) or {}
+        narrate = " ".join(
+            str(meta.get(key) or "").strip()
+            for key in ("message", "action")
+            if meta.get(key)
+        )
+        reason = f"llamacpp:{backend} backend is '{backend_state}', expected installed."
+        if narrate:
+            reason += f" {narrate}"
         return {
             "state": "not-ready",
-            "reason": f"llamacpp:{backend} backend is '{backend_state}', expected installed.",
+            "reason": reason,
             "selection": None,
-            "catalog_version": catalog.get("catalog_version"),
+            "catalog_version": cat.get("version"),
             "max_vram_gb": vram,
         }
 
-    # Best (lowest rank number) first — used for the cross-family fallback.
-    ranked = sorted(
-        (m for m in models if isinstance(m, dict)),
-        key=lambda m: int(m.get("rank") or 0),
-    )
-    # When VRAM is unknown (vram == 0, e.g. an AMD Vulkan device that
-    # vulkaninfo does not report VRAM for), skip the VRAM fit check and let
-    # lemond decide at load time. We still rank by rank so the largest
-    # reasonable model is tried first.
-    vram_known = vram > 0
-    family_id, explicit = resolve_plan_choice(hardware, catalog)
+    family_id, explicit = resolve_plan_choice(hardware, cat, entries)
     if explicit is not None:
         return {
             "state": "selected",
             "reason": (
-                f"Using user-selected {explicit.get('display_name') or explicit.get('id')} "
+                f"Using user-selected {explicit.get('display_name') or explicit.get('name')} "
                 f"(family {family_id})."
             ),
             "selection": explicit,
             "family": family_id,
-            "catalog_version": catalog.get("catalog_version"),
+            "catalog_version": cat.get("version"),
             "max_vram_gb": vram,
         }
-    # Track whether the user explicitly chose a family (vs. auto) so the
-    # fallback reason can say "the chosen family has no model that fits".
-    user_chose_family = family_id not in ("auto", default_family_id(catalog))
-    if family_id == "auto":
-        family_id = default_family_id(catalog)
 
-    best = best_fit_model(family_id, hardware, catalog)
-    if best is not None:
-        if user_chose_family:
+    # Auto (or a chosen family with nothing offered): walk the families in
+    # config order — default first — and take the first with an offering.
+    ordered = [f for f in (cat.get("families") or []) if isinstance(f, dict)]
+    ordered.sort(key=lambda f: not bool(f.get("default")))
+    user_chose_family = family_id not in ("auto",) and family_id != default_family_id(cat)
+    for family in ordered:
+        fid = str(family.get("id") or "")
+        models = _family_models(family, entries)
+        if not models:
+            continue
+        best = models[0]
+        pretty = _pretty_name(best["name"])
+        if user_chose_family and fid != family_id:
             reason = (
-                f"Falling back to {best.get('display_name') or best.get('id')} "
-                f"(family {family_id}) — the chosen family has no model that "
-                f"fits this hardware."
+                f"Falling back to {pretty} (family {fid}) — the chosen family "
+                f"has no model offered for this hardware."
+            )
+        elif vram > 0:
+            reason = (
+                f"Selected {pretty} (family {fid}) for {vram:g} GiB GPU VRAM "
+                f"and {ram:g} GiB system RAM."
             )
         else:
-            if vram_known:
-                reason = (
-                    f"Selected {best.get('display_name') or best.get('id')} "
-                    f"(family {family_id}) for {vram:g} GiB GPU VRAM "
-                    f"and {ram:g} GiB system RAM."
-                )
-            else:
-                reason = (
-                    f"Selected {best.get('display_name') or best.get('id')} "
-                    f"(family {family_id}) for CPU inference "
-                    f"with {ram:g} GiB system RAM."
-                )
+            reason = (
+                f"Selected {pretty} (family {fid}) for CPU inference "
+                f"with {ram:g} GiB system RAM."
+            )
         return {
             "state": "selected",
             "reason": reason,
             "selection": best,
-            "family": family_id,
-            "catalog_version": catalog.get("catalog_version"),
+            "family": fid,
+            "catalog_version": cat.get("version"),
             "max_vram_gb": vram,
         }
 
-    # Chosen (or default) family has nothing that fits — fall back to the
-    # smallest catalog model overall (e.g. E2B on CPU-only / tiny GPUs).
-    for model in ranked:
-        if _fits(model, vram, ram, vram_known):
-            return {
-                "state": "selected",
-                "reason": (
-                    f"Falling back to {model.get('display_name') or model.get('id')} — "
-                    f"no model from the {family_id} family fits this hardware."
-                ),
-                "selection": model,
-                "family": str(model.get("family") or ""),
-                "catalog_version": catalog.get("catalog_version"),
-                "max_vram_gb": vram,
-            }
-
+    if offline:
+        return {
+            "state": "not-ready",
+            "reason": "Cannot reach lemond's model catalog; retrying.",
+            "selection": None,
+            "family": family_id,
+            "catalog_version": cat.get("version"),
+            "max_vram_gb": vram,
+        }
     return {
         "state": "not-ready",
         "reason": (
@@ -373,6 +781,6 @@ def plan_model(hardware: dict[str, Any]) -> dict[str, Any]:
         ),
         "selection": None,
         "family": family_id,
-        "catalog_version": catalog.get("catalog_version"),
+        "catalog_version": cat.get("version"),
         "max_vram_gb": vram,
     }

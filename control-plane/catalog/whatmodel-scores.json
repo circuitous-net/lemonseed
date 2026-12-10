@@ -1,0 +1,6064 @@
+{
+ "source": "whatmodel.sh",
+ "license": "CC BY-SA 4.0 (scores derived from published benchmark results; see data/sources.json upstream)",
+ "retrieved_at": "2026-12-08T05:45:33Z",
+ "models": [
+  {
+   "id": "kimi-k3-1-pro",
+   "name": "Kimi K3.1 Pro",
+   "category": "llm",
+   "released": null,
+   "params_b": 2800,
+   "score": 78.1,
+   "rank": 19
+  },
+  {
+   "id": "mimo-v2-6-pro",
+   "name": "MiMo-V2.6-Pro",
+   "category": "llm",
+   "released": null,
+   "params_b": 1020,
+   "score": 76.6,
+   "rank": 23
+  },
+  {
+   "id": "deepseek-v4-1-flash-1017",
+   "name": "DeepSeek V4.1 Flash 1017",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 76.4,
+   "rank": 24
+  },
+  {
+   "id": "hy4-preview",
+   "name": "Hy4 preview (770B-A49B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 770,
+   "score": 76.1,
+   "rank": 26
+  },
+  {
+   "id": "qwen3-8-2-4t-a95b",
+   "name": "Qwen3.8 Max (2.4T-A95B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 2400,
+   "score": 76.0,
+   "rank": 27
+  },
+  {
+   "id": "deepseek-v4-1-flash",
+   "name": "DeepSeek V4.1 Flash",
+   "category": "llm",
+   "released": null,
+   "params_b": 552,
+   "score": 75.1,
+   "rank": 33
+  },
+  {
+   "id": "inkling-2-small",
+   "name": "Inkling 2 Small (594B-A17B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 594,
+   "score": 74.8,
+   "rank": 36
+  },
+  {
+   "id": "kimi-k3",
+   "name": "Kimi K3",
+   "category": "llm",
+   "released": null,
+   "params_b": 2800,
+   "score": 74.7,
+   "rank": 37
+  },
+  {
+   "id": "mimo-v2-6-flash",
+   "name": "MiMo-V2.6-Flash (309B-A15B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 309,
+   "score": 74.7,
+   "rank": 38
+  },
+  {
+   "id": "glm-5-3",
+   "name": "GLM-5.3",
+   "category": "llm",
+   "released": null,
+   "params_b": 753,
+   "score": 74.2,
+   "rank": 43
+  },
+  {
+   "id": "deepseek-v4-pro",
+   "name": "DeepSeek V4 Pro (0813)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1600,
+   "score": 74.0,
+   "rank": 44
+  },
+  {
+   "id": "muse-spark-open",
+   "name": "Muse Spark Open",
+   "category": "llm",
+   "released": null,
+   "params_b": 816,
+   "score": 73.9,
+   "rank": 45
+  },
+  {
+   "id": "deepseek-v3-2-speciale",
+   "name": "DeepSeek V3.2 Speciale",
+   "category": "llm",
+   "released": null,
+   "params_b": 685,
+   "score": 73.7,
+   "rank": 47
+  },
+  {
+   "id": "deepseek-v4-flash-vision-exp",
+   "name": "DeepSeek V4 Flash Vision (Exp)",
+   "category": "llm",
+   "released": null,
+   "params_b": 304.6,
+   "score": 73.1,
+   "rank": 54
+  },
+  {
+   "id": "qwen3-8-flash-next",
+   "name": "Qwen3.8-Flash-Next",
+   "category": "llm",
+   "released": null,
+   "params_b": 180,
+   "score": 72.8,
+   "rank": 57
+  },
+  {
+   "id": "glm-5-3-flash",
+   "name": "GLM-5.3-Flash",
+   "category": "llm",
+   "released": null,
+   "params_b": 320,
+   "score": 72.1,
+   "rank": 63
+  },
+  {
+   "id": "deepseek-v4-flash",
+   "name": "DeepSeek V4 Flash (0731)",
+   "category": "llm",
+   "released": null,
+   "params_b": 284,
+   "score": 72.0,
+   "rank": 66
+  },
+  {
+   "id": "glm-5-2",
+   "name": "GLM-5.2",
+   "category": "llm",
+   "released": null,
+   "params_b": 753,
+   "score": 71.6,
+   "rank": 71
+  },
+  {
+   "id": "hy3",
+   "name": "Hunyuan Hy3 (295B-A21B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 299,
+   "score": 71.5,
+   "rank": 72
+  },
+  {
+   "id": "qwen3-8-27b",
+   "name": "Qwen3.8 27B",
+   "category": "llm",
+   "released": null,
+   "params_b": 27.3,
+   "score": 71.4,
+   "rank": 73
+  },
+  {
+   "id": "mistral-large-4-2610",
+   "name": "Mistral Large 4 (October 29 weights)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1000,
+   "score": 71.4,
+   "rank": 74
+  },
+  {
+   "id": "longcat-2-0",
+   "name": "LongCat 2.0 (1.6T-A48B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1600,
+   "score": 71.3,
+   "rank": 75
+  },
+  {
+   "id": "kimi-k2-6",
+   "name": "Kimi K2.6",
+   "category": "llm",
+   "released": null,
+   "params_b": 1000,
+   "score": 71.0,
+   "rank": 77
+  },
+  {
+   "id": "deepseek-v4-pro-preview",
+   "name": "DeepSeek V4 Pro (Preview, Apr 2026)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1600,
+   "score": 70.4,
+   "rank": 84
+  },
+  {
+   "id": "north-small-translate-1-0",
+   "name": "North Small Translate 1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": 218,
+   "score": 70.1,
+   "rank": 88
+  },
+  {
+   "id": "solar-open-2",
+   "name": "Solar Open 2 (250B-A15B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 250.29,
+   "score": 70.1,
+   "rank": 89
+  },
+  {
+   "id": "kimi-k2-7-code",
+   "name": "Kimi K2.7 Code",
+   "category": "llm",
+   "released": null,
+   "params_b": 1000,
+   "score": 70.0,
+   "rank": 91
+  },
+  {
+   "id": "deepseek-v4-flash-preview",
+   "name": "DeepSeek V4 Flash (Preview, Apr 2026)",
+   "category": "llm",
+   "released": null,
+   "params_b": 284,
+   "score": 69.9,
+   "rank": 93
+  },
+  {
+   "id": "ling-3-0-flash",
+   "name": "Ling 3.0 Flash (124B-A5B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 124,
+   "score": 69.5,
+   "rank": 95
+  },
+  {
+   "id": "beam-1-0-501b-a23b",
+   "name": "Beam 1.0 501B A23B",
+   "category": "llm",
+   "released": null,
+   "params_b": 501.3,
+   "score": 69.1,
+   "rank": 99
+  },
+  {
+   "id": "qwen3-5-397b-a17b",
+   "name": "Qwen3.5 397B-A17B",
+   "category": "llm",
+   "released": null,
+   "params_b": 397,
+   "score": 69.0,
+   "rank": 101
+  },
+  {
+   "id": "glm-5-1",
+   "name": "GLM-5.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 744,
+   "score": 69.0,
+   "rank": 102
+  },
+  {
+   "id": "kat-coder-v2-5-dev",
+   "name": "KAT-Coder-V2.5-Dev (35B-A3B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 35,
+   "score": 68.9,
+   "rank": 103
+  },
+  {
+   "id": "ornith-1-5-35b-a3b",
+   "name": "Ornith 1.5 35B-A3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 35.95,
+   "score": 68.7,
+   "rank": 104
+  },
+  {
+   "id": "minimax-m3",
+   "name": "MiniMax-M3",
+   "category": "llm",
+   "released": null,
+   "params_b": 428,
+   "score": 68.4,
+   "rank": 106
+  },
+  {
+   "id": "kimi-k2-5",
+   "name": "Kimi K2.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 1000,
+   "score": 68.3,
+   "rank": 109
+  },
+  {
+   "id": "mimo-v2-5-pro",
+   "name": "MiMo-V2.5-Pro (1T-A42B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1023,
+   "score": 68.3,
+   "rank": 110
+  },
+  {
+   "id": "glm-5",
+   "name": "GLM-5",
+   "category": "llm",
+   "released": null,
+   "params_b": 744,
+   "score": 68.1,
+   "rank": 113
+  },
+  {
+   "id": "muse-glimmer-30b",
+   "name": "Muse Glimmer 30B",
+   "category": "llm",
+   "released": null,
+   "params_b": 29.8,
+   "score": 68.0,
+   "rank": 114
+  },
+  {
+   "id": "nemotron-3-ultra-550b-a55b",
+   "name": "Nemotron 3 Ultra 550B-A55B",
+   "category": "llm",
+   "released": null,
+   "params_b": 550,
+   "score": 67.8,
+   "rank": 115
+  },
+  {
+   "id": "qwen3-6-27b",
+   "name": "Qwen3.6 27B",
+   "category": "llm",
+   "released": null,
+   "params_b": 27.8,
+   "score": 67.8,
+   "rank": 116
+  },
+  {
+   "id": "ring-2-6-1t",
+   "name": "Ring-2.6-1T",
+   "category": "llm",
+   "released": null,
+   "params_b": 1025,
+   "score": 67.8,
+   "rank": 117
+  },
+  {
+   "id": "inkling-small",
+   "name": "Inkling Small (266B-A12B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 266,
+   "score": 67.7,
+   "rank": 118
+  },
+  {
+   "id": "ax-k2",
+   "name": "A.X K2 (688B-A33B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 691.69,
+   "score": 67.7,
+   "rank": 119
+  },
+  {
+   "id": "mimo-v2-5",
+   "name": "MiMo-V2.5 (310B-A15B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 310,
+   "score": 67.6,
+   "rank": 120
+  },
+  {
+   "id": "qwen3-5-122b-a10b",
+   "name": "Qwen3.5 122B-A10B",
+   "category": "llm",
+   "released": null,
+   "params_b": 125,
+   "score": 67.4,
+   "rank": 122
+  },
+  {
+   "id": "glm-4-7",
+   "name": "GLM-4.7",
+   "category": "llm",
+   "released": null,
+   "params_b": 357,
+   "score": 67.4,
+   "rank": 123
+  },
+  {
+   "id": "longcat-flash-thinking",
+   "name": "LongCat-Flash-Thinking (560B-A27B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 560,
+   "score": 67.4,
+   "rank": 124
+  },
+  {
+   "id": "inkling",
+   "name": "Inkling (975B-A41B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 975,
+   "score": 67.3,
+   "rank": 125
+  },
+  {
+   "id": "qwen3-5-27b",
+   "name": "Qwen3.5 27B",
+   "category": "llm",
+   "released": null,
+   "params_b": 27.8,
+   "score": 67.2,
+   "rank": 130
+  },
+  {
+   "id": "nemotron-3-5-bolt-74b-a9b",
+   "name": "Nemotron 3.5 Bolt 74B A9B",
+   "category": "llm",
+   "released": null,
+   "params_b": 74,
+   "score": 67.1,
+   "rank": 132
+  },
+  {
+   "id": "spark-x2-6-4b",
+   "name": "Spark-X2.6 4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.112,
+   "score": 66.8,
+   "rank": 135
+  },
+  {
+   "id": "step-3-5-flash",
+   "name": "Step 3.5 Flash (196B-A11B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 196,
+   "score": 66.7,
+   "rank": 136
+  },
+  {
+   "id": "deepseek-v3-2",
+   "name": "DeepSeek V3.2",
+   "category": "llm",
+   "released": null,
+   "params_b": 685,
+   "score": 66.6,
+   "rank": 138
+  },
+  {
+   "id": "qwen3-6-35b-a3b",
+   "name": "Qwen3.6 35B-A3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 35.5,
+   "score": 66.4,
+   "rank": 139
+  },
+  {
+   "id": "qwen3-coder-next",
+   "name": "Qwen3-Coder-Next (80B-A3B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 79.7,
+   "score": 66.4,
+   "rank": 140
+  },
+  {
+   "id": "minimax-m2-7",
+   "name": "MiniMax-M2.7",
+   "category": "llm",
+   "released": null,
+   "params_b": 230,
+   "score": 66.3,
+   "rank": 142
+  },
+  {
+   "id": "nemotron-3-5-super-vl-120b-a12b",
+   "name": "Nemotron 3.5 Super VL 120B A12B",
+   "category": "llm",
+   "released": null,
+   "params_b": 120,
+   "score": 66.3,
+   "rank": 143
+  },
+  {
+   "id": "ornith-1-0-35b",
+   "name": "Ornith 1.0 35B (35B-A3B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 35,
+   "score": 66.2,
+   "rank": 145
+  },
+  {
+   "id": "hy3-preview",
+   "name": "Hy3 preview (295B-A21B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 295,
+   "score": 65.9,
+   "rank": 149
+  },
+  {
+   "id": "gemma-4-31b",
+   "name": "Gemma 4 31B",
+   "category": "llm",
+   "released": null,
+   "params_b": 30.7,
+   "score": 65.8,
+   "rank": 151
+  },
+  {
+   "id": "kimi-k2-thinking",
+   "name": "Kimi K2 Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 1000,
+   "score": 65.8,
+   "rank": 152
+  },
+  {
+   "id": "k-exaone-2-0",
+   "name": "K-EXAONE 2.0 (750B-A37B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 750,
+   "score": 65.8,
+   "rank": 155
+  },
+  {
+   "id": "laguna-m-1",
+   "name": "Laguna M.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 225,
+   "score": 65.5,
+   "rank": 157
+  },
+  {
+   "id": "deepseek-v3-1-terminus",
+   "name": "DeepSeek V3.1 Terminus",
+   "category": "llm",
+   "released": null,
+   "params_b": 671,
+   "score": 65.5,
+   "rank": 158
+  },
+  {
+   "id": "deepseek-v3-2-exp",
+   "name": "DeepSeek V3.2 Exp",
+   "category": "llm",
+   "released": null,
+   "params_b": 671,
+   "score": 65.5,
+   "rank": 159
+  },
+  {
+   "id": "qwen3-235b-a22b-thinking-2507",
+   "name": "Qwen3 235B-A22B Thinking 2507",
+   "category": "llm",
+   "released": null,
+   "params_b": 235,
+   "score": 65.4,
+   "rank": 160
+  },
+  {
+   "id": "kimi-k2",
+   "name": "Kimi K2 Instruct (0711)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1000,
+   "score": 65.4,
+   "rank": 161
+  },
+  {
+   "id": "gigachat-3-5-ultra-reasoning",
+   "name": "GigaChat 3.5 Ultra Reasoning (432B-A28B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 438.09,
+   "score": 65.4,
+   "rank": 162
+  },
+  {
+   "id": "qwen3-5-35b-a3b",
+   "name": "Qwen3.5 35B-A3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 36,
+   "score": 65.3,
+   "rank": 163
+  },
+  {
+   "id": "step-3-7-flash",
+   "name": "Step 3.7 Flash (198B-A11B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 198,
+   "score": 65.3,
+   "rank": 164
+  },
+  {
+   "id": "longcat-flash-chat",
+   "name": "LongCat-Flash-Chat (560B-A27B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 560,
+   "score": 65.1,
+   "rank": 168
+  },
+  {
+   "id": "deepseek-v3-1",
+   "name": "DeepSeek V3.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 685,
+   "score": 64.9,
+   "rank": 169
+  },
+  {
+   "id": "glm-4-6",
+   "name": "GLM-4.6",
+   "category": "llm",
+   "released": null,
+   "params_b": 357,
+   "score": 64.9,
+   "rank": 170
+  },
+  {
+   "id": "minimax-m2-5",
+   "name": "MiniMax-M2.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 230,
+   "score": 64.6,
+   "rank": 172
+  },
+  {
+   "id": "mimo-v2-flash",
+   "name": "MiMo-V2-Flash (309B-A15B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 309.8,
+   "score": 64.6,
+   "rank": 175
+  },
+  {
+   "id": "deepseek-r1-0528",
+   "name": "DeepSeek R1 0528",
+   "category": "llm",
+   "released": null,
+   "params_b": 685,
+   "score": 64.4,
+   "rank": 177
+  },
+  {
+   "id": "spark-x2-5-4b",
+   "name": "Spark-X2.5 4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.11,
+   "score": 64.4,
+   "rank": 179
+  },
+  {
+   "id": "minimax-m2-1",
+   "name": "MiniMax-M2.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 228.7,
+   "score": 64.3,
+   "rank": 180
+  },
+  {
+   "id": "nemotron-cascade-2-30b-a3b",
+   "name": "Nemotron Cascade 2 30B-A3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 31.6,
+   "score": 64.2,
+   "rank": 181
+  },
+  {
+   "id": "laguna-xs-2-1",
+   "name": "Laguna XS 2.1 (33B-A3B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 33,
+   "score": 64.1,
+   "rank": 183
+  },
+  {
+   "id": "qwen3-235b-a22b-instruct-2507",
+   "name": "Qwen3 235B-A22B Instruct 2507",
+   "category": "llm",
+   "released": null,
+   "params_b": 235,
+   "score": 64.0,
+   "rank": 184
+  },
+  {
+   "id": "mimo-v2-6-distill-qwen-9b",
+   "name": "MiMo-V2.6-Distill-Qwen-9B",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.41,
+   "score": 64.0,
+   "rank": 185
+  },
+  {
+   "id": "k-exaone-236b-a23b",
+   "name": "K-EXAONE (236B-A23B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 236,
+   "score": 64.0,
+   "rank": 186
+  },
+  {
+   "id": "mistral-medium-3-5",
+   "name": "Mistral Medium 3.5 (128B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 128,
+   "score": 63.9,
+   "rank": 187
+  },
+  {
+   "id": "intellect-3",
+   "name": "INTELLECT-3",
+   "category": "llm",
+   "released": null,
+   "params_b": 106,
+   "score": 63.9,
+   "rank": 188
+  },
+  {
+   "id": "glm-4-5",
+   "name": "GLM-4.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 355,
+   "score": 63.8,
+   "rank": 189
+  },
+  {
+   "id": "minimax-m2",
+   "name": "MiniMax-M2",
+   "category": "llm",
+   "released": null,
+   "params_b": 230,
+   "score": 63.4,
+   "rank": 191
+  },
+  {
+   "id": "command-a-plus",
+   "name": "Command A+ (05-2026)",
+   "category": "llm",
+   "released": null,
+   "params_b": 218,
+   "score": 63.3,
+   "rank": 193
+  },
+  {
+   "id": "nemotron-3-super-120b-a12b",
+   "name": "Nemotron 3 Super 120B-A12B",
+   "category": "llm",
+   "released": null,
+   "params_b": 120.6,
+   "score": 63.2,
+   "rank": 194
+  },
+  {
+   "id": "exaone-4-5-33b",
+   "name": "EXAONE 4.5 33B",
+   "category": "llm",
+   "released": null,
+   "params_b": 34.4,
+   "score": 63.2,
+   "rank": 195
+  },
+  {
+   "id": "laguna-xs-2",
+   "name": "Laguna XS.2",
+   "category": "llm",
+   "released": null,
+   "params_b": 33,
+   "score": 63.2,
+   "rank": 196
+  },
+  {
+   "id": "gemma-4-26b-a4b",
+   "name": "Gemma 4 26B-A4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 25.2,
+   "score": 63.1,
+   "rank": 197
+  },
+  {
+   "id": "qwen3-vl-235b-a22b-thinking",
+   "name": "Qwen3-VL 235B-A22B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 235,
+   "score": 63.0,
+   "rank": 199
+  },
+  {
+   "id": "kimi-k2-0905",
+   "name": "Kimi K2 Instruct (0905)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1000,
+   "score": 63.0,
+   "rank": 200
+  },
+  {
+   "id": "qwen3-coder-480b-a35b",
+   "name": "Qwen3-Coder 480B-A35B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 480,
+   "score": 62.9,
+   "rank": 201
+  },
+  {
+   "id": "deepseek-r1",
+   "name": "DeepSeek R1 (Jan '25)",
+   "category": "llm",
+   "released": null,
+   "params_b": 685,
+   "score": 62.8,
+   "rank": 206
+  },
+  {
+   "id": "qwen3-vl-235b-a22b-instruct",
+   "name": "Qwen3-VL 235B-A22B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 235,
+   "score": 62.8,
+   "rank": 207
+  },
+  {
+   "id": "minicpm5-2b",
+   "name": "MiniCPM5 2B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.52,
+   "score": 62.8,
+   "rank": 208
+  },
+  {
+   "id": "nemotron-labs-3-puzzle-75b-a9b",
+   "name": "Nemotron-Labs-3 Puzzle 75B-A9B",
+   "category": "llm",
+   "released": null,
+   "params_b": 75.35,
+   "score": 62.7,
+   "rank": 209
+  },
+  {
+   "id": "qwen3-next-80b-a3b-instruct",
+   "name": "Qwen3-Next 80B-A3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 80,
+   "score": 62.5,
+   "rank": 211
+  },
+  {
+   "id": "granite-4-2-30b",
+   "name": "Granite 4.2 30B",
+   "category": "llm",
+   "released": null,
+   "params_b": 29.3,
+   "score": 62.4,
+   "rank": 213
+  },
+  {
+   "id": "qwen3-next-80b-a3b-thinking",
+   "name": "Qwen3-Next 80B-A3B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 80,
+   "score": 62.3,
+   "rank": 214
+  },
+  {
+   "id": "glm-4-5-air",
+   "name": "GLM-4.5-Air",
+   "category": "llm",
+   "released": null,
+   "params_b": 106,
+   "score": 61.9,
+   "rank": 218
+  },
+  {
+   "id": "nemotron-3-5-lightning",
+   "name": "Nemotron 3.5 Lightning 30B-A3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 31.6,
+   "score": 61.8,
+   "rank": 219
+  },
+  {
+   "id": "seed-oss-36b",
+   "name": "Seed-OSS 36B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 36.2,
+   "score": 61.8,
+   "rank": 220
+  },
+  {
+   "id": "hyperclova-x-seed-32b-think",
+   "name": "HyperCLOVA X SEED 32B Think",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.31,
+   "score": 61.8,
+   "rank": 221
+  },
+  {
+   "id": "minimax-m1",
+   "name": "MiniMax-M1 (80k)",
+   "category": "llm",
+   "released": null,
+   "params_b": 456,
+   "score": 61.7,
+   "rank": 222
+  },
+  {
+   "id": "gemma-4-12b",
+   "name": "Gemma 4 12B",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.9,
+   "score": 61.7,
+   "rank": 223
+  },
+  {
+   "id": "glm-4-6v",
+   "name": "GLM-4.6V",
+   "category": "llm",
+   "released": null,
+   "params_b": 106,
+   "score": 61.7,
+   "rank": 224
+  },
+  {
+   "id": "trinity-large-thinking",
+   "name": "Trinity-Large-Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 398,
+   "score": 61.7,
+   "rank": 225
+  },
+  {
+   "id": "qwen3-5-9b",
+   "name": "Qwen3.5 9B",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.65,
+   "score": 61.6,
+   "rank": 226
+  },
+  {
+   "id": "qwen3-vl-32b-thinking",
+   "name": "Qwen3-VL 32B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.4,
+   "score": 61.3,
+   "rank": 231
+  },
+  {
+   "id": "gpt-oss-120b",
+   "name": "gpt-oss-120b",
+   "category": "llm",
+   "released": null,
+   "params_b": 117,
+   "score": 61.2,
+   "rank": 232
+  },
+  {
+   "id": "apriel-1-6-15b-thinker",
+   "name": "Apriel 1.6 15B Thinker",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.9,
+   "score": 61.2,
+   "rank": 234
+  },
+  {
+   "id": "devstral-2",
+   "name": "Devstral 2 (2512)",
+   "category": "llm",
+   "released": null,
+   "params_b": 123,
+   "score": 61.1,
+   "rank": 236
+  },
+  {
+   "id": "mistral-large-3",
+   "name": "Mistral Large 3 (675B-A41B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 675,
+   "score": 61.0,
+   "rank": 237
+  },
+  {
+   "id": "ax-k1",
+   "name": "A.X K1 (519B-A33B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 518.98,
+   "score": 61.0,
+   "rank": 238
+  },
+  {
+   "id": "glm-4-5v",
+   "name": "GLM-4.5V",
+   "category": "llm",
+   "released": null,
+   "params_b": 106,
+   "score": 60.9,
+   "rank": 240
+  },
+  {
+   "id": "devstral-small-2",
+   "name": "Devstral Small 2 24B",
+   "category": "llm",
+   "released": null,
+   "params_b": 24,
+   "score": 60.7,
+   "rank": 241
+  },
+  {
+   "id": "minimax-m1-40k",
+   "name": "MiniMax-M1 (40k)",
+   "category": "llm",
+   "released": null,
+   "params_b": 456,
+   "score": 60.7,
+   "rank": 242
+  },
+  {
+   "id": "llama-3-1-nemotron-ultra-253b",
+   "name": "Llama 3.1 Nemotron Ultra 253B v1",
+   "category": "llm",
+   "released": null,
+   "params_b": 253,
+   "score": 60.5,
+   "rank": 243
+  },
+  {
+   "id": "deepseek-v3-0324",
+   "name": "DeepSeek V3 0324",
+   "category": "llm",
+   "released": null,
+   "params_b": 671,
+   "score": 60.0,
+   "rank": 246
+  },
+  {
+   "id": "qwen3-30b-a3b-thinking-2507",
+   "name": "Qwen3 30B-A3B Thinking 2507",
+   "category": "llm",
+   "released": null,
+   "params_b": 30.5,
+   "score": 59.9,
+   "rank": 248
+  },
+  {
+   "id": "qwen3-30b-a3b-instruct-2507",
+   "name": "Qwen3 30B-A3B Instruct 2507",
+   "category": "llm",
+   "released": null,
+   "params_b": 30.5,
+   "score": 59.8,
+   "rank": 251
+  },
+  {
+   "id": "ernie-4-5-300b-a47b",
+   "name": "ERNIE 4.5 300B-A47B",
+   "category": "llm",
+   "released": null,
+   "params_b": 300,
+   "score": 59.8,
+   "rank": 252
+  },
+  {
+   "id": "qwen3-5-4b",
+   "name": "Qwen3.5 4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.66,
+   "score": 59.7,
+   "rank": 253
+  },
+  {
+   "id": "gemma-2-9b-simpo",
+   "name": "Gemma 2 9B IT SimPO",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.24,
+   "score": 59.7,
+   "rank": 255
+  },
+  {
+   "id": "mellum2-1-12b-a2-5b-thinking",
+   "name": "Mellum2.1 12B-A2.5B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 12.15,
+   "score": 59.7,
+   "rank": 256
+  },
+  {
+   "id": "gemma-2-9b-it-dpo",
+   "name": "Gemma 2 9B IT DPO (Princeton)",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.24,
+   "score": 59.6,
+   "rank": 257
+  },
+  {
+   "id": "nemotron-cascade-14b-thinking",
+   "name": "Nemotron-Cascade-14B-Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.77,
+   "score": 59.5,
+   "rank": 258
+  },
+  {
+   "id": "qwen3-vl-32b-instruct",
+   "name": "Qwen3-VL 32B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.4,
+   "score": 59.5,
+   "rank": 259
+  },
+  {
+   "id": "deepseek-v3",
+   "name": "DeepSeek V3 (Dec '24)",
+   "category": "llm",
+   "released": null,
+   "params_b": 671,
+   "score": 59.4,
+   "rank": 260
+  },
+  {
+   "id": "falcon-h1r-7b",
+   "name": "Falcon-H1R 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.59,
+   "score": 59.4,
+   "rank": 261
+  },
+  {
+   "id": "qwen3-235b-a22b",
+   "name": "Qwen3 235B-A22B (Apr 2025, hybrid)",
+   "category": "llm",
+   "released": null,
+   "params_b": 235,
+   "score": 59.3,
+   "rank": 263
+  },
+  {
+   "id": "granite-4-2-8b",
+   "name": "Granite 4.2 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.79,
+   "score": 59.2,
+   "rank": 264
+  },
+  {
+   "id": "mistral-small-4",
+   "name": "Mistral Small 4 (119B-A6.5B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 119,
+   "score": 59.1,
+   "rank": 265
+  },
+  {
+   "id": "qwq-32b",
+   "name": "QwQ-32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.76,
+   "score": 59.0,
+   "rank": 266
+  },
+  {
+   "id": "solar-open-100b",
+   "name": "Solar Open 100B (102B-A12B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 102.6,
+   "score": 59.0,
+   "rank": 267
+  },
+  {
+   "id": "qwen3-vl-30b-a3b-thinking",
+   "name": "Qwen3-VL 30B-A3B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 31.1,
+   "score": 58.9,
+   "rank": 268
+  },
+  {
+   "id": "openreasoning-nemotron-32b",
+   "name": "OpenReasoning-Nemotron-32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.76,
+   "score": 58.5,
+   "rank": 269
+  },
+  {
+   "id": "trinity-large-preview",
+   "name": "Trinity-Large-Preview",
+   "category": "llm",
+   "released": null,
+   "params_b": 398,
+   "score": 58.4,
+   "rank": 270
+  },
+  {
+   "id": "spark-x2-6-1-7b",
+   "name": "Spark-X2.6 1.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.708,
+   "score": 58.3,
+   "rank": 271
+  },
+  {
+   "id": "exaone-4-0-32b",
+   "name": "EXAONE 4.0 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32,
+   "score": 58.2,
+   "rank": 272
+  },
+  {
+   "id": "phi-4-reasoning-plus",
+   "name": "Phi-4-reasoning-plus 14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.7,
+   "score": 58.1,
+   "rank": 273
+  },
+  {
+   "id": "olmo-3-1-32b-think",
+   "name": "Olmo 3.1 32B Think",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.2,
+   "score": 58.0,
+   "rank": 274
+  },
+  {
+   "id": "gpt-oss-20b",
+   "name": "gpt-oss-20b",
+   "category": "llm",
+   "released": null,
+   "params_b": 21,
+   "score": 57.9,
+   "rank": 275
+  },
+  {
+   "id": "glm-4-7-flash",
+   "name": "GLM-4.7-Flash",
+   "category": "llm",
+   "released": null,
+   "params_b": 31.2,
+   "score": 57.9,
+   "rank": 276
+  },
+  {
+   "id": "llama-3-3-nemotron-super-49b-v1",
+   "name": "Llama 3.3 Nemotron Super 49B v1",
+   "category": "llm",
+   "released": null,
+   "params_b": 49.9,
+   "score": 57.9,
+   "rank": 277
+  },
+  {
+   "id": "diffusiongemma-26b-a4b",
+   "name": "DiffusionGemma 26B-A4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 25.82,
+   "score": 57.8,
+   "rank": 279
+  },
+  {
+   "id": "qwen3-14b",
+   "name": "Qwen3 14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.8,
+   "score": 57.7,
+   "rank": 280
+  },
+  {
+   "id": "nemotron-cascade-8b",
+   "name": "Nemotron-Cascade-8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.19,
+   "score": 57.7,
+   "rank": 282
+  },
+  {
+   "id": "command-a",
+   "name": "Command A (03-2025)",
+   "category": "llm",
+   "released": null,
+   "params_b": 111,
+   "score": 57.6,
+   "rank": 283
+  },
+  {
+   "id": "deepseek-r1-distill-llama-70b",
+   "name": "DeepSeek R1 Distill Llama 70B",
+   "category": "llm",
+   "released": null,
+   "params_b": 70,
+   "score": 57.6,
+   "rank": 284
+  },
+  {
+   "id": "olmo-3-32b-think",
+   "name": "Olmo 3 32B Think",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.2,
+   "score": 57.6,
+   "rank": 286
+  },
+  {
+   "id": "phi-4-reasoning",
+   "name": "Phi-4-reasoning 14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.7,
+   "score": 57.4,
+   "rank": 289
+  },
+  {
+   "id": "magistral-small-2509",
+   "name": "Magistral Small 1.2",
+   "category": "llm",
+   "released": null,
+   "params_b": 24,
+   "score": 57.3,
+   "rank": 290
+  },
+  {
+   "id": "qwen3-vl-30b-a3b-instruct",
+   "name": "Qwen3-VL 30B-A3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 31.1,
+   "score": 57.2,
+   "rank": 292
+  },
+  {
+   "id": "qwen3-vl-8b-thinking",
+   "name": "Qwen3-VL 8B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.77,
+   "score": 57.2,
+   "rank": 293
+  },
+  {
+   "id": "qwen3-32b",
+   "name": "Qwen3 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.8,
+   "score": 57.1,
+   "rank": 294
+  },
+  {
+   "id": "qwen3-coder-30b-a3b",
+   "name": "Qwen3 Coder 30B-A3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 30.5,
+   "score": 57.1,
+   "rank": 295
+  },
+  {
+   "id": "qwen2-5-coder-32b",
+   "name": "Qwen2.5 Coder 32B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.8,
+   "score": 57.0,
+   "rank": 299
+  },
+  {
+   "id": "llama-4-maverick",
+   "name": "Llama 4 Maverick (402B-A17B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 402,
+   "score": 56.9,
+   "rank": 301
+  },
+  {
+   "id": "granite-4-2-3b",
+   "name": "Granite 4.2 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.66,
+   "score": 56.8,
+   "rank": 302
+  },
+  {
+   "id": "deepseek-r1-0528-qwen3-8b",
+   "name": "DeepSeek R1 0528 Qwen3 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.19,
+   "score": 56.8,
+   "rank": 303
+  },
+  {
+   "id": "llama-3-3-nemotron-super-49b-v1-5",
+   "name": "Llama 3.3 Nemotron Super 49B v1.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 49,
+   "score": 56.7,
+   "rank": 305
+  },
+  {
+   "id": "nemotron-3-nano-30b-a3b",
+   "name": "Nemotron 3 Nano 30B-A3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 31.6,
+   "score": 56.7,
+   "rank": 306
+  },
+  {
+   "id": "athene-v2-chat",
+   "name": "Athene-V2-Chat 72B",
+   "category": "llm",
+   "released": null,
+   "params_b": 72.7,
+   "score": 56.7,
+   "rank": 307
+  },
+  {
+   "id": "granite-4-1-30b",
+   "name": "Granite 4.1 30B",
+   "category": "llm",
+   "released": null,
+   "params_b": 30,
+   "score": 56.6,
+   "rank": 309
+  },
+  {
+   "id": "nemotron-cascade-8b-thinking",
+   "name": "Nemotron-Cascade-8B-Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.19,
+   "score": 56.5,
+   "rank": 310
+  },
+  {
+   "id": "qwen2-5-omni-7b",
+   "name": "Qwen2.5-Omni 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 10.7,
+   "score": 56.5,
+   "rank": 312
+  },
+  {
+   "id": "sky-t1-32b-preview",
+   "name": "Sky-T1 32B Preview",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.76,
+   "score": 56.4,
+   "rank": 313
+  },
+  {
+   "id": "ministral-3-14b-reasoning",
+   "name": "Ministral 3 14B Reasoning 2512",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.9,
+   "score": 56.3,
+   "rank": 314
+  },
+  {
+   "id": "deepseek-v2-5-1210",
+   "name": "DeepSeek-V2.5 (1210)",
+   "category": "llm",
+   "released": null,
+   "params_b": 236,
+   "score": 56.1,
+   "rank": 317
+  },
+  {
+   "id": "mistral-small-3-2",
+   "name": "Mistral Small 3.2 24B",
+   "category": "llm",
+   "released": null,
+   "params_b": 24,
+   "score": 56.0,
+   "rank": 318
+  },
+  {
+   "id": "qwen3-4b-thinking-2507",
+   "name": "Qwen3 4B Thinking 2507",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.02,
+   "score": 56.0,
+   "rank": 319
+  },
+  {
+   "id": "qed-nano",
+   "name": "QED-Nano",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.02,
+   "score": 56.0,
+   "rank": 320
+  },
+  {
+   "id": "qwen3-vl-4b-thinking",
+   "name": "Qwen3-VL 4B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.44,
+   "score": 55.7,
+   "rank": 323
+  },
+  {
+   "id": "qwen2-5-72b",
+   "name": "Qwen2.5 72B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 72,
+   "score": 55.6,
+   "rank": 324
+  },
+  {
+   "id": "mistral-large-2",
+   "name": "Mistral Large 2 (2411)",
+   "category": "llm",
+   "released": null,
+   "params_b": 123,
+   "score": 55.6,
+   "rank": 325
+  },
+  {
+   "id": "qwen2-5-vl-72b",
+   "name": "Qwen2.5-VL 72B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 73.4,
+   "score": 55.6,
+   "rank": 326
+  },
+  {
+   "id": "llama-3-1-405b",
+   "name": "Llama 3.1 405B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 405,
+   "score": 55.5,
+   "rank": 327
+  },
+  {
+   "id": "qwen2-5-coder-14b",
+   "name": "Qwen2.5 Coder 14B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.77,
+   "score": 55.5,
+   "rank": 328
+  },
+  {
+   "id": "deepseek-r1-distill-qwen-32b",
+   "name": "DeepSeek R1 Distill Qwen 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.8,
+   "score": 55.4,
+   "rank": 329
+  },
+  {
+   "id": "qwen2-5-32b",
+   "name": "Qwen2.5 32B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.8,
+   "score": 55.3,
+   "rank": 330
+  },
+  {
+   "id": "qwen3-8b",
+   "name": "Qwen3 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.19,
+   "score": 55.3,
+   "rank": 331
+  },
+  {
+   "id": "deepseek-r1-distill-qwen-14b",
+   "name": "DeepSeek R1 Distill Qwen 14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.8,
+   "score": 55.3,
+   "rank": 332
+  },
+  {
+   "id": "molmo-2-8b",
+   "name": "Molmo 2 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.66,
+   "score": 55.3,
+   "rank": 333
+  },
+  {
+   "id": "nemotron-nano-9b-v2",
+   "name": "Nemotron Nano 9B v2",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.89,
+   "score": 55.1,
+   "rank": 335
+  },
+  {
+   "id": "exaone-deep-32b",
+   "name": "EXAONE Deep 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32,
+   "score": 55.1,
+   "rank": 336
+  },
+  {
+   "id": "qwen3-4b-instruct-2507",
+   "name": "Qwen3 4B Instruct 2507",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.02,
+   "score": 55.0,
+   "rank": 337
+  },
+  {
+   "id": "ministral-3-14b",
+   "name": "Ministral 3 14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.9,
+   "score": 55.0,
+   "rank": 338
+  },
+  {
+   "id": "bielik-11b-v3-0-instruct",
+   "name": "Bielik 11B v3.0 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.17,
+   "score": 55.0,
+   "rank": 339
+  },
+  {
+   "id": "qwen2-5-math-72b",
+   "name": "Qwen2.5-Math 72B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 72.71,
+   "score": 55.0,
+   "rank": 340
+  },
+  {
+   "id": "llama-3-3-70b",
+   "name": "Llama 3.3 70B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 70,
+   "score": 54.9,
+   "rank": 341
+  },
+  {
+   "id": "granite-4-1-8b",
+   "name": "Granite 4.1 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.79,
+   "score": 54.9,
+   "rank": 343
+  },
+  {
+   "id": "magistral-small-2506",
+   "name": "Magistral Small 1.0 (2506)",
+   "category": "llm",
+   "released": null,
+   "params_b": 23.57,
+   "score": 54.9,
+   "rank": 344
+  },
+  {
+   "id": "qwen3-30b-a3b",
+   "name": "Qwen3 30B-A3B (Apr 2025, hybrid)",
+   "category": "llm",
+   "released": null,
+   "params_b": 30.5,
+   "score": 54.9,
+   "rank": 345
+  },
+  {
+   "id": "mistral-large-2407",
+   "name": "Mistral Large 2 (2407)",
+   "category": "llm",
+   "released": null,
+   "params_b": 122.61,
+   "score": 54.8,
+   "rank": 346
+  },
+  {
+   "id": "qwen3-vl-8b-instruct",
+   "name": "Qwen3-VL 8B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.77,
+   "score": 54.8,
+   "rank": 348
+  },
+  {
+   "id": "falcon-h1-34b-instruct",
+   "name": "Falcon-H1 34B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.64,
+   "score": 54.7,
+   "rank": 349
+  },
+  {
+   "id": "llama-3-1-tulu-3-70b",
+   "name": "Llama 3.1 Tulu 3 70B",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.6,
+   "score": 54.6,
+   "rank": 351
+  },
+  {
+   "id": "bielik-11b-v2-6-instruct",
+   "name": "Bielik 11B v2.6 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.17,
+   "score": 54.6,
+   "rank": 352
+  },
+  {
+   "id": "llama-4-scout",
+   "name": "Llama 4 Scout (109B-A17B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 109,
+   "score": 54.5,
+   "rank": 353
+  },
+  {
+   "id": "mistral-small-3-1",
+   "name": "Mistral Small 3.1 24B (2503)",
+   "category": "llm",
+   "released": null,
+   "params_b": 24.01,
+   "score": 54.5,
+   "rank": 354
+  },
+  {
+   "id": "pixtral-large",
+   "name": "Pixtral Large (2411)",
+   "category": "llm",
+   "released": null,
+   "params_b": 124,
+   "score": 54.5,
+   "rank": 355
+  },
+  {
+   "id": "olmo-3-1-32b-instruct",
+   "name": "Olmo 3.1 32B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.2,
+   "score": 54.4,
+   "rank": 357
+  },
+  {
+   "id": "gigachat-3-5-ultra-instruct",
+   "name": "GigaChat 3.5 Ultra Instruct (432B-A28B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 433.77,
+   "score": 54.4,
+   "rank": 358
+  },
+  {
+   "id": "deepseek-v2-5",
+   "name": "DeepSeek-V2.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 236,
+   "score": 54.3,
+   "rank": 359
+  },
+  {
+   "id": "openthinker2-32b",
+   "name": "OpenThinker2 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.76,
+   "score": 54.3,
+   "rank": 360
+  },
+  {
+   "id": "deepseek-v2-chat-0628",
+   "name": "DeepSeek-V2 Chat (0628)",
+   "category": "llm",
+   "released": null,
+   "params_b": 235.74,
+   "score": 54.3,
+   "rank": 361
+  },
+  {
+   "id": "spark-x2-5-1-7b",
+   "name": "Spark-X2.5 1.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.71,
+   "score": 54.3,
+   "rank": 362
+  },
+  {
+   "id": "openthinker-32b",
+   "name": "OpenThinker 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.76,
+   "score": 54.2,
+   "rank": 364
+  },
+  {
+   "id": "command-a-reasoning-08-2025",
+   "name": "Command A Reasoning (08-2025)",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 54.1,
+   "rank": 365
+  },
+  {
+   "id": "magistral-small-2507",
+   "name": "Magistral Small 1.1 (2507)",
+   "category": "llm",
+   "released": null,
+   "params_b": 23.57,
+   "score": 54.1,
+   "rank": 366
+  },
+  {
+   "id": "ministral-3-8b-reasoning",
+   "name": "Ministral 3 8B Reasoning 2512",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.8,
+   "score": 53.9,
+   "rank": 367
+  },
+  {
+   "id": "llama-3-1-tulu-3-70b-dpo",
+   "name": "Llama 3.1 Tulu 3 70B DPO",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.55,
+   "score": 53.9,
+   "rank": 368
+  },
+  {
+   "id": "mellum2-12b-a2-5b-thinking",
+   "name": "Mellum2 12B-A2.5B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 12.15,
+   "score": 53.9,
+   "rank": 370
+  },
+  {
+   "id": "nemotron-3-nano-4b",
+   "name": "Nemotron 3 Nano 4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.97,
+   "score": 53.8,
+   "rank": 371
+  },
+  {
+   "id": "deepseek-coder-v2",
+   "name": "DeepSeek-Coder-V2 Instruct (0614)",
+   "category": "llm",
+   "released": null,
+   "params_b": 236,
+   "score": 53.8,
+   "rank": 374
+  },
+  {
+   "id": "deepseek-coder-v2-0724",
+   "name": "DeepSeek-Coder-V2 Instruct (0724)",
+   "category": "llm",
+   "released": null,
+   "params_b": 235.74,
+   "score": 53.8,
+   "rank": 375
+  },
+  {
+   "id": "mistral-small-3",
+   "name": "Mistral Small 3 24B (2501)",
+   "category": "llm",
+   "released": null,
+   "params_b": 23.57,
+   "score": 53.6,
+   "rank": 378
+  },
+  {
+   "id": "glm-4-9b-chat-1m",
+   "name": "GLM-4 9B Chat 1M",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.48,
+   "score": 53.6,
+   "rank": 379
+  },
+  {
+   "id": "exaone-deep-7-8b",
+   "name": "EXAONE Deep 7.8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.82,
+   "score": 53.6,
+   "rank": 380
+  },
+  {
+   "id": "hermes-3-llama-3-1-405b",
+   "name": "Hermes 3 Llama 3.1 405B",
+   "category": "llm",
+   "released": null,
+   "params_b": 405.85,
+   "score": 53.3,
+   "rank": 383
+  },
+  {
+   "id": "llama-3-1-70b",
+   "name": "Llama 3.1 70B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 70,
+   "score": 53.2,
+   "rank": 385
+  },
+  {
+   "id": "qwen2-vl-72b",
+   "name": "Qwen2-VL 72B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 73.4,
+   "score": 53.2,
+   "rank": 386
+  },
+  {
+   "id": "gemma-3-27b",
+   "name": "Gemma 3 27B",
+   "category": "llm",
+   "released": null,
+   "params_b": 27.4,
+   "score": 53.1,
+   "rank": 387
+  },
+  {
+   "id": "qwen2-5-vl-32b",
+   "name": "Qwen2.5-VL 32B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.5,
+   "score": 53.0,
+   "rank": 389
+  },
+  {
+   "id": "bielik-11b-v2-1-instruct",
+   "name": "Bielik 11B v2.1 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.17,
+   "score": 53.0,
+   "rank": 390
+  },
+  {
+   "id": "phi-4",
+   "name": "Phi-4 14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.7,
+   "score": 52.9,
+   "rank": 391
+  },
+  {
+   "id": "qwen2-5-math-7b",
+   "name": "Qwen2.5-Math 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 52.9,
+   "rank": 393
+  },
+  {
+   "id": "olmo-3-7b-think",
+   "name": "Olmo 3 7B Think",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.3,
+   "score": 52.7,
+   "rank": 394
+  },
+  {
+   "id": "s1-1-32b",
+   "name": "s1.1 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.76,
+   "score": 52.7,
+   "rank": 395
+  },
+  {
+   "id": "ministral-3-8b",
+   "name": "Ministral 3 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.92,
+   "score": 52.6,
+   "rank": 396
+  },
+  {
+   "id": "llama-3-1-nemotron-70b",
+   "name": "Llama 3.1 Nemotron 70B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.6,
+   "score": 52.5,
+   "rank": 398
+  },
+  {
+   "id": "qwen3-vl-4b-instruct",
+   "name": "Qwen3-VL 4B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.44,
+   "score": 52.5,
+   "rank": 399
+  },
+  {
+   "id": "bielik-11b-v2-2-instruct",
+   "name": "Bielik 11B v2.2 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.17,
+   "score": 52.5,
+   "rank": 400
+  },
+  {
+   "id": "gemma-4-e4b",
+   "name": "Gemma 4 E4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8,
+   "score": 52.4,
+   "rank": 401
+  },
+  {
+   "id": "llama-3-1-nemotron-51b",
+   "name": "Llama 3.1 Nemotron 51B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 51.5,
+   "score": 52.4,
+   "rank": 402
+  },
+  {
+   "id": "nemotron-4-340b-instruct",
+   "name": "Nemotron-4 340B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 340,
+   "score": 52.4,
+   "rank": 403
+  },
+  {
+   "id": "ernie-4-5-21b-a3b",
+   "name": "ERNIE 4.5 21B-A3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 21,
+   "score": 52.4,
+   "rank": 404
+  },
+  {
+   "id": "aya-expanse-32b",
+   "name": "Aya Expanse 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.3,
+   "score": 52.3,
+   "rank": 405
+  },
+  {
+   "id": "lfm2-5-2-6b",
+   "name": "LFM2.5 2.6B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.7,
+   "score": 52.3,
+   "rank": 407
+  },
+  {
+   "id": "opencoder-8b-instruct",
+   "name": "OpenCoder-8B-Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.77,
+   "score": 52.3,
+   "rank": 408
+  },
+  {
+   "id": "granite-4-0-h-small",
+   "name": "Granite 4.0 H Small (32B-A9B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.2,
+   "score": 52.2,
+   "rank": 409
+  },
+  {
+   "id": "qwen2-5-coder-7b",
+   "name": "Qwen2.5 Coder 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 52.2,
+   "rank": 410
+  },
+  {
+   "id": "qwen2-5-14b",
+   "name": "Qwen2.5 14B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.8,
+   "score": 52.1,
+   "rank": 411
+  },
+  {
+   "id": "gemma-3-12b",
+   "name": "Gemma 3 12B",
+   "category": "llm",
+   "released": null,
+   "params_b": 12.2,
+   "score": 52.0,
+   "rank": 412
+  },
+  {
+   "id": "lfm2-5-8b-a1b",
+   "name": "LFM2.5 8B-A1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.47,
+   "score": 52.0,
+   "rank": 413
+  },
+  {
+   "id": "llama-3-instruct-8b-simpo-expo",
+   "name": "Llama-3-Instruct-8B-SimPO-ExPO",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 51.8,
+   "rank": 415
+  },
+  {
+   "id": "cogito-v1-preview-llama-8b",
+   "name": "Cogito v1 Preview Llama 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 51.7,
+   "rank": 416
+  },
+  {
+   "id": "llama-3-instruct-8b-simpo",
+   "name": "Llama-3-Instruct-8B-SimPO",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 51.7,
+   "rank": 417
+  },
+  {
+   "id": "athene-70b",
+   "name": "Athene-70B",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.6,
+   "score": 51.5,
+   "rank": 418
+  },
+  {
+   "id": "jamba-1-5-large",
+   "name": "Jamba 1.5 Large",
+   "category": "llm",
+   "released": null,
+   "params_b": 398,
+   "score": 51.5,
+   "rank": 419
+  },
+  {
+   "id": "qwen2-72b",
+   "name": "Qwen2 72B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 72.71,
+   "score": 51.4,
+   "rank": 420
+  },
+  {
+   "id": "codeqwen1-5-7b-chat",
+   "name": "CodeQwen1.5 7B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.25,
+   "score": 51.4,
+   "rank": 421
+  },
+  {
+   "id": "command-a-translate-08-2025",
+   "name": "Command A Translate (08-2025)",
+   "category": "llm",
+   "released": null,
+   "params_b": 111,
+   "score": 51.4,
+   "rank": 422
+  },
+  {
+   "id": "opencodeinterpreter-ds-33b",
+   "name": "OpenCodeInterpreter-DS-33B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 51.2,
+   "rank": 423
+  },
+  {
+   "id": "bielik-11b-v2-0-instruct",
+   "name": "Bielik 11B v2.0 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.17,
+   "score": 51.1,
+   "rank": 426
+  },
+  {
+   "id": "lfm2-24b-a2b",
+   "name": "LFM2 24B-A2B",
+   "category": "llm",
+   "released": null,
+   "params_b": 23.8,
+   "score": 51.0,
+   "rank": 427
+  },
+  {
+   "id": "qwen3-4b",
+   "name": "Qwen3 4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.02,
+   "score": 50.9,
+   "rank": 428
+  },
+  {
+   "id": "deepseek-coder-33b-instruct",
+   "name": "DeepSeek-Coder 33B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.34,
+   "score": 50.9,
+   "rank": 429
+  },
+  {
+   "id": "codestral-22b-v0-1",
+   "name": "Codestral 22B v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 22.25,
+   "score": 50.8,
+   "rank": 431
+  },
+  {
+   "id": "gemma-2-27b",
+   "name": "Gemma 2 27B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 27.23,
+   "score": 50.7,
+   "rank": 432
+  },
+  {
+   "id": "llama-3-70b",
+   "name": "Llama 3 70B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.55,
+   "score": 50.7,
+   "rank": 433
+  },
+  {
+   "id": "llama-3-2-90b-vision",
+   "name": "Llama 3.2 90B Vision Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 88.59,
+   "score": 50.7,
+   "rank": 434
+  },
+  {
+   "id": "wizardcoder-33b-v1-1",
+   "name": "WizardCoder 33B V1.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.34,
+   "score": 50.7,
+   "rank": 435
+  },
+  {
+   "id": "bielik-11b-v2-3-instruct",
+   "name": "Bielik 11B v2.3 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.17,
+   "score": 50.7,
+   "rank": 436
+  },
+  {
+   "id": "llama-3-8b-prolong-512k-instruct",
+   "name": "Llama-3-8B-ProLong-512k-Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 50.6,
+   "rank": 438
+  },
+  {
+   "id": "opencodeinterpreter-ds-6-7b",
+   "name": "OpenCodeInterpreter-DS-6.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 50.4,
+   "rank": 440
+  },
+  {
+   "id": "qwen2-math-72b",
+   "name": "Qwen2-Math 72B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 72.71,
+   "score": 50.4,
+   "rank": 441
+  },
+  {
+   "id": "wizardlm-2-8x22b",
+   "name": "WizardLM-2 8x22B",
+   "category": "llm",
+   "released": null,
+   "params_b": 141,
+   "score": 50.3,
+   "rank": 442
+  },
+  {
+   "id": "mistral-small-2409",
+   "name": "Mistral Small Instruct 22B (2409)",
+   "category": "llm",
+   "released": null,
+   "params_b": 22.25,
+   "score": 50.3,
+   "rank": 443
+  },
+  {
+   "id": "openthinker3-7b",
+   "name": "OpenThinker3 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 50.3,
+   "rank": 444
+  },
+  {
+   "id": "artigenz-coder-ds-6-7b",
+   "name": "Artigenz-Coder-DS-6.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 50.3,
+   "rank": 445
+  },
+  {
+   "id": "molmo-72b",
+   "name": "Molmo 72B (0924)",
+   "category": "llm",
+   "released": null,
+   "params_b": 73.3,
+   "score": 50.2,
+   "rank": 446
+  },
+  {
+   "id": "granite-4-1-3b",
+   "name": "Granite 4.1 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3,
+   "score": 50.2,
+   "rank": 447
+  },
+  {
+   "id": "yi-34b-200k",
+   "name": "Yi 34B 200K (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 34.39,
+   "score": 50.2,
+   "rank": 448
+  },
+  {
+   "id": "mellum2-12b-a2-5b-instruct",
+   "name": "Mellum2 12B-A2.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 12.15,
+   "score": 50.2,
+   "rank": 449
+  },
+  {
+   "id": "hermes-3-llama-3-1-70b",
+   "name": "Hermes 3 Llama 3.1 70B",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.55,
+   "score": 50.2,
+   "rank": 450
+  },
+  {
+   "id": "speechless-codellama-34b-v2-0",
+   "name": "speechless-codellama-34b-v2.0",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 50.1,
+   "rank": 451
+  },
+  {
+   "id": "olmo-2-32b",
+   "name": "OLMo 2 32B Instruct (0325)",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.2,
+   "score": 50.0,
+   "rank": 452
+  },
+  {
+   "id": "aya-23-35b",
+   "name": "Aya 23 35B",
+   "category": "llm",
+   "released": null,
+   "params_b": 34.98,
+   "score": 49.9,
+   "rank": 453
+  },
+  {
+   "id": "ministral-3-3b-reasoning",
+   "name": "Ministral 3 3B Reasoning 2512",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.8,
+   "score": 49.8,
+   "rank": 454
+  },
+  {
+   "id": "mixtral-8x22b-instruct-v0-1",
+   "name": "Mixtral 8x22B Instruct v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 141,
+   "score": 49.8,
+   "rank": 456
+  },
+  {
+   "id": "acereason-nemotron-14b",
+   "name": "AceReason-Nemotron-1.0-14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.77,
+   "score": 49.8,
+   "rank": 457
+  },
+  {
+   "id": "magicoder-s-ds-6-7b",
+   "name": "Magicoder-S-DS 6.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 49.7,
+   "rank": 458
+  },
+  {
+   "id": "qwen2-5-vl-7b",
+   "name": "Qwen2.5-VL 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.29,
+   "score": 49.7,
+   "rank": 459
+  },
+  {
+   "id": "pixtral-12b",
+   "name": "Pixtral 12B (2409)",
+   "category": "llm",
+   "released": null,
+   "params_b": 12.4,
+   "score": 49.5,
+   "rank": 460
+  },
+  {
+   "id": "xwincoder-34b",
+   "name": "XwinCoder-34B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 49.5,
+   "rank": 462
+  },
+  {
+   "id": "exaone-deep-2-4b",
+   "name": "EXAONE Deep 2.4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.41,
+   "score": 49.5,
+   "rank": 463
+  },
+  {
+   "id": "qwen2-5-7b",
+   "name": "Qwen2.5 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 49.4,
+   "rank": 464
+  },
+  {
+   "id": "yi-coder-9b-chat",
+   "name": "Yi-Coder 9B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.83,
+   "score": 49.4,
+   "rank": 465
+  },
+  {
+   "id": "internlm2-5-7b-chat",
+   "name": "InternLM2.5 7B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.74,
+   "score": 49.4,
+   "rank": 466
+  },
+  {
+   "id": "starchat2-15b-v0-1",
+   "name": "StarChat2 15B v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.96,
+   "score": 49.4,
+   "rank": 467
+  },
+  {
+   "id": "code-millenials-34b",
+   "name": "Code Millenials 34B",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.75,
+   "score": 49.4,
+   "rank": 468
+  },
+  {
+   "id": "qwen2-math-7b",
+   "name": "Qwen2-Math 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 49.4,
+   "rank": 469
+  },
+  {
+   "id": "lfm2-5-1-2b-thinking",
+   "name": "LFM2.5 1.2B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.17,
+   "score": 49.3,
+   "rank": 470
+  },
+  {
+   "id": "wavecoder-ultra-6-7b",
+   "name": "WaveCoder-Ultra-6.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 49.3,
+   "rank": 471
+  },
+  {
+   "id": "megabeam-mistral-7b-512k",
+   "name": "MegaBeam-Mistral-7B-512k",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 49.1,
+   "rank": 474
+  },
+  {
+   "id": "phi-3-5-moe-instruct",
+   "name": "Phi-3.5-MoE-instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 41.87,
+   "score": 49.0,
+   "rank": 476
+  },
+  {
+   "id": "qwen3-vl-2b-thinking",
+   "name": "Qwen3-VL 2B Thinking",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.13,
+   "score": 48.9,
+   "rank": 478
+  },
+  {
+   "id": "gemma-3n-e4b",
+   "name": "Gemma 3n E4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.85,
+   "score": 48.8,
+   "rank": 479
+  },
+  {
+   "id": "deepseek-coder-7b-instruct-v1-5",
+   "name": "DeepSeek-Coder 7B Instruct v1.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.91,
+   "score": 48.8,
+   "rank": 480
+  },
+  {
+   "id": "deepseek-coder-6-7b-instruct",
+   "name": "DeepSeek-Coder 6.7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 48.7,
+   "rank": 481
+  },
+  {
+   "id": "qwen2-57b-a14b-instruct",
+   "name": "Qwen2 57B-A14B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 57.41,
+   "score": 48.7,
+   "rank": 482
+  },
+  {
+   "id": "openthinker2-7b",
+   "name": "OpenThinker2 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 48.7,
+   "rank": 483
+  },
+  {
+   "id": "hermes-2-theta-llama-3-70b",
+   "name": "Hermes 2 Theta Llama-3 70B",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.55,
+   "score": 48.6,
+   "rank": 484
+  },
+  {
+   "id": "minicpm3-4b",
+   "name": "MiniCPM3-4B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 48.5,
+   "rank": 486
+  },
+  {
+   "id": "granite-4-0-h-tiny",
+   "name": "Granite 4.0 H Tiny (7B-A1B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.94,
+   "score": 48.5,
+   "rank": 487
+  },
+  {
+   "id": "yi-1-5-34b-base",
+   "name": "Yi-1.5 34B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 34.39,
+   "score": 48.4,
+   "rank": 488
+  },
+  {
+   "id": "bielik-4-5b-v3-0-instruct",
+   "name": "Bielik 4.5B v3.0 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.76,
+   "score": 48.4,
+   "rank": 489
+  },
+  {
+   "id": "qwen2-5-coder-3b",
+   "name": "Qwen2.5 Coder 3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.09,
+   "score": 48.4,
+   "rank": 490
+  },
+  {
+   "id": "gemma-2-9b",
+   "name": "Gemma 2 9B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.24,
+   "score": 48.3,
+   "rank": 491
+  },
+  {
+   "id": "whiterabbitneo-33b-v1",
+   "name": "WhiteRabbitNeo-33B-v1",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 48.3,
+   "rank": 492
+  },
+  {
+   "id": "qwen1-5-110b-chat",
+   "name": "Qwen1.5 110B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 111,
+   "score": 48.2,
+   "rank": 494
+  },
+  {
+   "id": "command-r-plus-08-2024",
+   "name": "Command R Plus (08-2024)",
+   "category": "llm",
+   "released": null,
+   "params_b": 104,
+   "score": 48.2,
+   "rank": 495
+  },
+  {
+   "id": "glm-4-9b-chat",
+   "name": "GLM-4 9B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.4,
+   "score": 48.2,
+   "rank": 496
+  },
+  {
+   "id": "speechless-coder-ds-6-7b",
+   "name": "speechless-coder-ds-6.7b",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 48.1,
+   "rank": 497
+  },
+  {
+   "id": "magicoder-s-cl-7b",
+   "name": "Magicoder-S-CL-7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 48.0,
+   "rank": 498
+  },
+  {
+   "id": "phind-codellama-34b-v2",
+   "name": "Phind CodeLlama 34B v2",
+   "category": "llm",
+   "released": null,
+   "params_b": 34,
+   "score": 47.9,
+   "rank": 499
+  },
+  {
+   "id": "jamba-1-5-mini",
+   "name": "Jamba 1.5 Mini",
+   "category": "llm",
+   "released": null,
+   "params_b": 52,
+   "score": 47.8,
+   "rank": 500
+  },
+  {
+   "id": "acereason-nemotron-1-1-7b",
+   "name": "AceReason-Nemotron-1.1-7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 47.8,
+   "rank": 501
+  },
+  {
+   "id": "deepseek-r1-distill-qwen-7b",
+   "name": "DeepSeek R1 Distill Qwen 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 47.6,
+   "rank": 504
+  },
+  {
+   "id": "internvl2-26b",
+   "name": "InternVL2-26B",
+   "category": "llm",
+   "released": null,
+   "params_b": 25.5,
+   "score": 47.6,
+   "rank": 506
+  },
+  {
+   "id": "aya-expanse-8b",
+   "name": "Aya Expanse 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 47.6,
+   "rank": 507
+  },
+  {
+   "id": "flan-ul2",
+   "name": "Flan-UL2 20B",
+   "category": "llm",
+   "released": null,
+   "params_b": 20,
+   "score": 47.6,
+   "rank": 508
+  },
+  {
+   "id": "eurollm-9b-instruct",
+   "name": "EuroLLM 9B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 9.15,
+   "score": 47.5,
+   "rank": 509
+  },
+  {
+   "id": "codellama-70b-instruct",
+   "name": "Code Llama 70B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 69,
+   "score": 47.4,
+   "rank": 512
+  },
+  {
+   "id": "command-r-08-2024",
+   "name": "Command R (08-2024)",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.3,
+   "score": 47.3,
+   "rank": 513
+  },
+  {
+   "id": "olmo-2-13b",
+   "name": "OLMo 2 13B Instruct (1124)",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.72,
+   "score": 47.3,
+   "rank": 514
+  },
+  {
+   "id": "internlm2-5-7b-chat-1m",
+   "name": "InternLM2.5 7B Chat 1M",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.74,
+   "score": 47.3,
+   "rank": 515
+  },
+  {
+   "id": "falcon-h1-7b-instruct",
+   "name": "Falcon-H1 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.59,
+   "score": 47.3,
+   "rank": 516
+  },
+  {
+   "id": "granite-4-0-h-micro",
+   "name": "Granite 4.0 H Micro 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.19,
+   "score": 47.3,
+   "rank": 517
+  },
+  {
+   "id": "llama-3-70b-base",
+   "name": "Llama 3 70B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 70.55,
+   "score": 47.2,
+   "rank": 519
+  },
+  {
+   "id": "openchat-3-5-0106",
+   "name": "OpenChat 3.5 0106",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 47.1,
+   "rank": 520
+  },
+  {
+   "id": "tulu-2-70b",
+   "name": "Tulu 2 70B",
+   "category": "llm",
+   "released": null,
+   "params_b": 70,
+   "score": 47.1,
+   "rank": 521
+  },
+  {
+   "id": "cogvlm2-llama3-chinese-chat-19b",
+   "name": "CogVLM2 Llama3 Chinese Chat 19B",
+   "category": "llm",
+   "released": null,
+   "params_b": 19.5,
+   "score": 47.1,
+   "rank": 522
+  },
+  {
+   "id": "hermes-2-pro-llama-3-8b",
+   "name": "Hermes 2 Pro Llama 3 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 47.1,
+   "rank": 523
+  },
+  {
+   "id": "medgemma-4b-it",
+   "name": "MedGemma 4B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.3,
+   "score": 47.1,
+   "rank": 524
+  },
+  {
+   "id": "yi-1-5-34b-chat",
+   "name": "Yi 1.5 34B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 34.39,
+   "score": 47.0,
+   "rank": 528
+  },
+  {
+   "id": "dbrx-instruct",
+   "name": "DBRX Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 132,
+   "score": 47.0,
+   "rank": 529
+  },
+  {
+   "id": "granite-34b-code-instruct-8k",
+   "name": "Granite 34B Code Instruct (8K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.72,
+   "score": 47.0,
+   "rank": 532
+  },
+  {
+   "id": "wizardcoder-python-34b-v1-0",
+   "name": "WizardCoder Python 34B V1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": 34,
+   "score": 47.0,
+   "rank": 533
+  },
+  {
+   "id": "qwen3-5-2b",
+   "name": "Qwen3.5 2B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.27,
+   "score": 46.9,
+   "rank": 534
+  },
+  {
+   "id": "granite-4-0-micro",
+   "name": "Granite 4.0 Micro 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.4,
+   "score": 46.9,
+   "rank": 535
+  },
+  {
+   "id": "internlm2-5-20b-chat",
+   "name": "InternLM2.5 20B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 19.9,
+   "score": 46.9,
+   "rank": 537
+  },
+  {
+   "id": "cogito-v1-preview-llama-3b",
+   "name": "Cogito v1 Preview Llama 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.61,
+   "score": 46.9,
+   "rank": 538
+  },
+  {
+   "id": "qwen2-5-math-1-5b",
+   "name": "Qwen2.5-Math 1.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.54,
+   "score": 46.9,
+   "rank": 539
+  },
+  {
+   "id": "gemma-4-e2b",
+   "name": "Gemma 4 E2B",
+   "category": "llm",
+   "released": null,
+   "params_b": 5.1,
+   "score": 46.8,
+   "rank": 541
+  },
+  {
+   "id": "exaone-4-0-1-2b",
+   "name": "EXAONE 4.0 1.2B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.28,
+   "score": 46.8,
+   "rank": 542
+  },
+  {
+   "id": "starcoder2-15b-instruct-v0-1",
+   "name": "StarCoder2-15B-Instruct-v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.96,
+   "score": 46.8,
+   "rank": 543
+  },
+  {
+   "id": "qwen1-5-72b-chat",
+   "name": "Qwen1.5 72B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 72.29,
+   "score": 46.7,
+   "rank": 544
+  },
+  {
+   "id": "speechless-starcoder2-15b",
+   "name": "speechless-starcoder2-15b",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.96,
+   "score": 46.7,
+   "rank": 545
+  },
+  {
+   "id": "openchat-3-5-0106-gemma",
+   "name": "OpenChat 3.5 0106 Gemma",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.54,
+   "score": 46.7,
+   "rank": 546
+  },
+  {
+   "id": "granite-3-3-8b",
+   "name": "Granite 3.3 8B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.17,
+   "score": 46.6,
+   "rank": 547
+  },
+  {
+   "id": "phi-3-medium-128k-instruct",
+   "name": "Phi-3 Medium 128K Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.96,
+   "score": 46.4,
+   "rank": 549
+  },
+  {
+   "id": "zephyr-orpo-141b-a35b",
+   "name": "Zephyr ORPO 141B-A35B v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 141,
+   "score": 46.4,
+   "rank": 550
+  },
+  {
+   "id": "qwen2-vl-7b",
+   "name": "Qwen2-VL 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.29,
+   "score": 46.4,
+   "rank": 551
+  },
+  {
+   "id": "qwq-32b-preview",
+   "name": "QwQ-32B-Preview",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.8,
+   "score": 46.3,
+   "rank": 553
+  },
+  {
+   "id": "lfm2-8b-a1b",
+   "name": "LFM2 8B-A1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.3,
+   "score": 46.3,
+   "rank": 554
+  },
+  {
+   "id": "phi-3-medium-4k-instruct",
+   "name": "Phi-3-medium-4k-instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 14,
+   "score": 46.2,
+   "rank": 555
+  },
+  {
+   "id": "deepseek-r1-distill-llama-8b",
+   "name": "DeepSeek R1 Distill Llama 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 46.1,
+   "rank": 557
+  },
+  {
+   "id": "deepseek-coder-v2-lite-instruct",
+   "name": "DeepSeek-Coder-V2 Lite Instruct (16B-A2.4B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.71,
+   "score": 46.1,
+   "rank": 558
+  },
+  {
+   "id": "qwen2-math-1-5b",
+   "name": "Qwen2-Math 1.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.54,
+   "score": 46.1,
+   "rank": 560
+  },
+  {
+   "id": "llama-3-1-8b",
+   "name": "Llama 3.1 8B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 46.0,
+   "rank": 561
+  },
+  {
+   "id": "olmo-3-7b-instruct",
+   "name": "Olmo 3 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.3,
+   "score": 45.9,
+   "rank": 563
+  },
+  {
+   "id": "phi-4-mini-reasoning",
+   "name": "Phi-4-mini-reasoning 3.8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.8,
+   "score": 45.9,
+   "rank": 564
+  },
+  {
+   "id": "command-r-plus-04-2024",
+   "name": "Command R Plus (04-2024)",
+   "category": "llm",
+   "released": null,
+   "params_b": 104,
+   "score": 45.9,
+   "rank": 565
+  },
+  {
+   "id": "ministral-3-3b",
+   "name": "Ministral 3 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.85,
+   "score": 45.8,
+   "rank": 566
+  },
+  {
+   "id": "mistral-nemo-instruct-2407",
+   "name": "Mistral NeMo Instruct (2407)",
+   "category": "llm",
+   "released": null,
+   "params_b": 12.25,
+   "score": 45.7,
+   "rank": 567
+  },
+  {
+   "id": "yi-1-5-9b-chat",
+   "name": "Yi 1.5 9B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.83,
+   "score": 45.6,
+   "rank": 569
+  },
+  {
+   "id": "llama-3-1-tulu-3-8b",
+   "name": "Llama 3.1 Tulu 3 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 45.5,
+   "rank": 570
+  },
+  {
+   "id": "phi-3-mini-4k-instruct-june-2024",
+   "name": "Phi-3-mini-4k-instruct (June 2024 update)",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.82,
+   "score": 45.5,
+   "rank": 571
+  },
+  {
+   "id": "xwin-lm-70b-v0-1",
+   "name": "Xwin-LM 70B v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 70,
+   "score": 45.5,
+   "rank": 572
+  },
+  {
+   "id": "qwen1-5-32b-chat",
+   "name": "Qwen1.5 32B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.51,
+   "score": 45.4,
+   "rank": 573
+  },
+  {
+   "id": "granite-20b-code-instruct-8k",
+   "name": "Granite 20B Code Instruct (8K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 20.07,
+   "score": 45.3,
+   "rank": 574
+  },
+  {
+   "id": "qwen2-7b",
+   "name": "Qwen2 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 45.3,
+   "rank": 575
+  },
+  {
+   "id": "dolphin-2-6-mixtral-8x7b",
+   "name": "Dolphin 2.6 Mixtral 8x7B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 45.3,
+   "rank": 576
+  },
+  {
+   "id": "eurus-2-7b-prime",
+   "name": "Eurus-2-7B-PRIME",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 45.2,
+   "rank": 577
+  },
+  {
+   "id": "granite-8b-code-instruct-4k",
+   "name": "Granite 8B Code Instruct (4K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.05,
+   "score": 45.2,
+   "rank": 578
+  },
+  {
+   "id": "command-r7b-12-2024",
+   "name": "Command R7B (12-2024)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 45.2,
+   "rank": 579
+  },
+  {
+   "id": "granite-3-0-8b",
+   "name": "Granite 3.0 8B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.17,
+   "score": 45.1,
+   "rank": 580
+  },
+  {
+   "id": "llava-onevision-qwen2-72b-ov",
+   "name": "LLaVA-OneVision Qwen2 72B (ov-sft)",
+   "category": "llm",
+   "released": null,
+   "params_b": 73.2,
+   "score": 45.1,
+   "rank": 581
+  },
+  {
+   "id": "falcon3-7b",
+   "name": "Falcon3 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.46,
+   "score": 45.1,
+   "rank": 582
+  },
+  {
+   "id": "code-tulu-2-34b",
+   "name": "Code Tulu 2 34B",
+   "category": "llm",
+   "released": null,
+   "params_b": 34,
+   "score": 45.1,
+   "rank": 583
+  },
+  {
+   "id": "gemma-3-4b",
+   "name": "Gemma 3 4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.3,
+   "score": 45.0,
+   "rank": 584
+  },
+  {
+   "id": "phi-4-mini",
+   "name": "Phi-4-mini 3.8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.84,
+   "score": 45.0,
+   "rank": 585
+  },
+  {
+   "id": "ministral-8b-2410",
+   "name": "Ministral 8B (2410)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.02,
+   "score": 45.0,
+   "rank": 586
+  },
+  {
+   "id": "codellama-70b-python",
+   "name": "Code Llama 70B Python",
+   "category": "llm",
+   "released": null,
+   "params_b": 68.98,
+   "score": 45.0,
+   "rank": 587
+  },
+  {
+   "id": "granite-3-2-8b",
+   "name": "Granite 3.2 8B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.17,
+   "score": 44.9,
+   "rank": 588
+  },
+  {
+   "id": "yi-34b-chat",
+   "name": "Yi 34B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 34.39,
+   "score": 44.8,
+   "rank": 589
+  },
+  {
+   "id": "falcon3-10b",
+   "name": "Falcon3 10B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 10.31,
+   "score": 44.8,
+   "rank": 590
+  },
+  {
+   "id": "hermes-2-theta-llama-3-8b",
+   "name": "Hermes 2 Theta Llama 3 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 44.8,
+   "rank": 591
+  },
+  {
+   "id": "openthinker-7b",
+   "name": "OpenThinker 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 44.8,
+   "rank": 592
+  },
+  {
+   "id": "llama-3-1-8b-base",
+   "name": "Llama 3.1 8B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 44.6,
+   "rank": 593
+  },
+  {
+   "id": "gemma-3n-e2b",
+   "name": "Gemma 3n E2B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 5.44,
+   "score": 44.5,
+   "rank": 594
+  },
+  {
+   "id": "codellama-70b",
+   "name": "Code Llama 70B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 68.98,
+   "score": 44.5,
+   "rank": 595
+  },
+  {
+   "id": "phi-3-5-mini-instruct",
+   "name": "Phi-3.5-mini-instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.82,
+   "score": 44.5,
+   "rank": 596
+  },
+  {
+   "id": "qwen2-5-vl-3b",
+   "name": "Qwen2.5-VL 3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.75,
+   "score": 44.4,
+   "rank": 598
+  },
+  {
+   "id": "qwen3-vl-2b-instruct",
+   "name": "Qwen3-VL 2B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.13,
+   "score": 44.3,
+   "rank": 599
+  },
+  {
+   "id": "lfm2-5-1-2b-instruct",
+   "name": "LFM2.5 1.2B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.17,
+   "score": 44.3,
+   "rank": 600
+  },
+  {
+   "id": "qwen3-1-7b",
+   "name": "Qwen3 1.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.03,
+   "score": 44.2,
+   "rank": 603
+  },
+  {
+   "id": "granite-3-1-8b",
+   "name": "Granite 3.1 8B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.17,
+   "score": 44.2,
+   "rank": 604
+  },
+  {
+   "id": "llama-3-2-11b-vision",
+   "name": "Llama 3.2 11B Vision Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 10.7,
+   "score": 44.1,
+   "rank": 606
+  },
+  {
+   "id": "qwen2-5-3b",
+   "name": "Qwen2.5 3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.09,
+   "score": 44.1,
+   "rank": 607
+  },
+  {
+   "id": "tulu-2-dpo-70b",
+   "name": "Tulu 2 DPO 70B",
+   "category": "llm",
+   "released": null,
+   "params_b": 69,
+   "score": 44.0,
+   "rank": 608
+  },
+  {
+   "id": "cogvlm2-llama3-chat-19b",
+   "name": "CogVLM2 Llama3 Chat 19B",
+   "category": "llm",
+   "released": null,
+   "params_b": 19.5,
+   "score": 44.0,
+   "rank": 609
+  },
+  {
+   "id": "phi-3-small-8k-instruct",
+   "name": "Phi-3-small-8k-instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.39,
+   "score": 44.0,
+   "rank": 610
+  },
+  {
+   "id": "minicpm-v-2-6",
+   "name": "MiniCPM-V 2.6",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.1,
+   "score": 44.0,
+   "rank": 611
+  },
+  {
+   "id": "yi-1-5-9b-base",
+   "name": "Yi-1.5 9B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.83,
+   "score": 44.0,
+   "rank": 612
+  },
+  {
+   "id": "lfm2-2-6b",
+   "name": "LFM2 2.6B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.57,
+   "score": 44.0,
+   "rank": 613
+  },
+  {
+   "id": "codegemma-7b-it",
+   "name": "CodeGemma 7B IT (v1.0)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.54,
+   "score": 43.9,
+   "rank": 614
+  },
+  {
+   "id": "deepseek-coder-1-3b-instruct",
+   "name": "DeepSeek-Coder 1.3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.35,
+   "score": 43.9,
+   "rank": 615
+  },
+  {
+   "id": "aya-23-8b",
+   "name": "Aya 23 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 43.9,
+   "rank": 616
+  },
+  {
+   "id": "qwen2-audio-7b-instruct",
+   "name": "Qwen2-Audio 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.4,
+   "score": 43.9,
+   "rank": 618
+  },
+  {
+   "id": "wizardlm-70b-v1-0",
+   "name": "WizardLM 70B V1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": 70,
+   "score": 43.8,
+   "rank": 619
+  },
+  {
+   "id": "mathstral-7b-v0-1",
+   "name": "Mathstral 7B v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.25,
+   "score": 43.8,
+   "rank": 620
+  },
+  {
+   "id": "qwen2-5-coder-1-5b",
+   "name": "Qwen2.5 Coder 1.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.54,
+   "score": 43.8,
+   "rank": 621
+  },
+  {
+   "id": "smollm3-3b",
+   "name": "SmolLM3 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.08,
+   "score": 43.5,
+   "rank": 622
+  },
+  {
+   "id": "hermes-3-llama-3-1-8b",
+   "name": "Hermes 3 Llama 3.1 8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 43.5,
+   "rank": 623
+  },
+  {
+   "id": "llama-3-8b",
+   "name": "Llama 3 8B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 43.4,
+   "rank": 624
+  },
+  {
+   "id": "command-r-03-2024",
+   "name": "Command R (03-2024)",
+   "category": "llm",
+   "released": null,
+   "params_b": 35,
+   "score": 43.3,
+   "rank": 625
+  },
+  {
+   "id": "aya-vision-32b",
+   "name": "Aya Vision 32B",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.1,
+   "score": 43.3,
+   "rank": 626
+  },
+  {
+   "id": "wizardcoder-python-13b-v1-0",
+   "name": "WizardCoder Python 13B V1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 43.3,
+   "rank": 627
+  },
+  {
+   "id": "openchat-3-5",
+   "name": "OpenChat 3.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 43.2,
+   "rank": 628
+  },
+  {
+   "id": "granite-34b-code-base-8k",
+   "name": "Granite 34B Code Base (8K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.72,
+   "score": 43.2,
+   "rank": 629
+  },
+  {
+   "id": "speechless-starcoder2-7b",
+   "name": "speechless-starcoder2-7b",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.17,
+   "score": 43.1,
+   "rank": 630
+  },
+  {
+   "id": "olmo-2-7b",
+   "name": "OLMo 2 7B Instruct (1124)",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.3,
+   "score": 43.0,
+   "rank": 631
+  },
+  {
+   "id": "falcon2-11b",
+   "name": "Falcon2 11B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.1,
+   "score": 43.0,
+   "rank": 632
+  },
+  {
+   "id": "snowflake-arctic-instruct",
+   "name": "Snowflake Arctic Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 480,
+   "score": 42.9,
+   "rank": 634
+  },
+  {
+   "id": "phi-3-vision-128k-instruct",
+   "name": "Phi-3-vision-128k-instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.15,
+   "score": 42.9,
+   "rank": 635
+  },
+  {
+   "id": "wizardcoder-15b-v1-0",
+   "name": "WizardCoder-15B-V1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 42.9,
+   "rank": 636
+  },
+  {
+   "id": "deepseek-llm-67b-chat",
+   "name": "DeepSeek LLM 67B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 67,
+   "score": 42.7,
+   "rank": 638
+  },
+  {
+   "id": "qwen1-5-14b-chat",
+   "name": "Qwen1.5 14B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.2,
+   "score": 42.7,
+   "rank": 639
+  },
+  {
+   "id": "llama-2-70b",
+   "name": "Llama 2 70B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 69,
+   "score": 42.6,
+   "rank": 640
+  },
+  {
+   "id": "mixtral-8x7b-v0-1",
+   "name": "Mixtral 8x7B v0.1 (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 46.7,
+   "score": 42.6,
+   "rank": 641
+  },
+  {
+   "id": "codellama-34b-python",
+   "name": "Code Llama 34B Python",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.74,
+   "score": 42.5,
+   "rank": 642
+  },
+  {
+   "id": "speechless-coding-7b-16k-tora",
+   "name": "speechless-coding-7b-16k-tora",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 42.5,
+   "rank": 643
+  },
+  {
+   "id": "deepseek-coder-33b-base",
+   "name": "DeepSeek-Coder 33B Base",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.34,
+   "score": 42.4,
+   "rank": 644
+  },
+  {
+   "id": "internvl2-4b",
+   "name": "InternVL2-4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.15,
+   "score": 42.3,
+   "rank": 645
+  },
+  {
+   "id": "internlm2-chat-20b",
+   "name": "InternLM2 Chat 20B",
+   "category": "llm",
+   "released": null,
+   "params_b": 19.86,
+   "score": 42.3,
+   "rank": 646
+  },
+  {
+   "id": "codeqwen1-5-7b",
+   "name": "CodeQwen1.5 7B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.25,
+   "score": 42.2,
+   "rank": 647
+  },
+  {
+   "id": "mixtral-8x7b-instruct-v0-1",
+   "name": "Mixtral 8x7B Instruct v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 46.7,
+   "score": 42.1,
+   "rank": 648
+  },
+  {
+   "id": "nous-hermes-2-mistral-7b-dpo",
+   "name": "Nous Hermes 2 Mistral 7B DPO",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 42.1,
+   "rank": 649
+  },
+  {
+   "id": "granite-4-0-1b",
+   "name": "Granite 4.0 1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.63,
+   "score": 41.9,
+   "rank": 651
+  },
+  {
+   "id": "openhermes-2-5-code-290k-13b",
+   "name": "OpenHermes-2.5-Code-290k-13B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.02,
+   "score": 41.9,
+   "rank": 652
+  },
+  {
+   "id": "nous-hermes-2-mixtral-8x7b-dpo",
+   "name": "Nous Hermes 2 Mixtral 8x7B DPO",
+   "category": "llm",
+   "released": null,
+   "params_b": 46.7,
+   "score": 41.8,
+   "rank": 653
+  },
+  {
+   "id": "granite-4-0-h-1b",
+   "name": "Granite 4.0 H 1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.46,
+   "score": 41.8,
+   "rank": 654
+  },
+  {
+   "id": "deita-7b-v1-0",
+   "name": "Deita 7B v1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 41.7,
+   "rank": 655
+  },
+  {
+   "id": "vicuna-13b-v1-1",
+   "name": "Vicuna 13B v1.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 41.7,
+   "rank": 656
+  },
+  {
+   "id": "openhermes-2-5-mistral-7b",
+   "name": "OpenHermes 2.5 Mistral 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 41.5,
+   "rank": 657
+  },
+  {
+   "id": "molmo-7b-d",
+   "name": "Molmo 7B-D (0924)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.02,
+   "score": 41.5,
+   "rank": 658
+  },
+  {
+   "id": "codellama-34b-instruct",
+   "name": "Code Llama 34B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.7,
+   "score": 41.5,
+   "rank": 659
+  },
+  {
+   "id": "starling-lm-7b-beta",
+   "name": "Starling-LM 7B beta",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 41.4,
+   "rank": 660
+  },
+  {
+   "id": "codellama-34b",
+   "name": "Code Llama 34B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 33.74,
+   "score": 41.4,
+   "rank": 661
+  },
+  {
+   "id": "north-micro-vision-instruct",
+   "name": "North Micro Vision Instruct (2.4B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.4,
+   "score": 41.4,
+   "rank": 662
+  },
+  {
+   "id": "vicuna-33b-v1-3",
+   "name": "Vicuna 33B v1.3",
+   "category": "llm",
+   "released": null,
+   "params_b": 33,
+   "score": 41.1,
+   "rank": 663
+  },
+  {
+   "id": "phi-3-mini-128k-instruct",
+   "name": "Phi-3-mini-128k-instruct (Apr 2024)",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.82,
+   "score": 41.1,
+   "rank": 664
+  },
+  {
+   "id": "code-tulu-2-13b",
+   "name": "Code Tulu 2 13B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 41.0,
+   "rank": 665
+  },
+  {
+   "id": "bielik-1-5b-v3-0-instruct",
+   "name": "Bielik 1.5B v3.0 Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.6,
+   "score": 41.0,
+   "rank": 666
+  },
+  {
+   "id": "starling-lm-7b-alpha",
+   "name": "Starling-LM 7B alpha",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 40.9,
+   "rank": 667
+  },
+  {
+   "id": "llama3-openbiollm-8b",
+   "name": "Llama3-OpenBioLLM-8B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 40.9,
+   "rank": 668
+  },
+  {
+   "id": "mistral-7b-instruct-v0-3",
+   "name": "Mistral 7B Instruct v0.3",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.25,
+   "score": 40.8,
+   "rank": 669
+  },
+  {
+   "id": "llava-v1-6-34b",
+   "name": "LLaVA-v1.6-34B",
+   "category": "llm",
+   "released": null,
+   "params_b": 34.8,
+   "score": 40.8,
+   "rank": 670
+  },
+  {
+   "id": "granite-3-3-2b",
+   "name": "Granite 3.3 2B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.53,
+   "score": 40.8,
+   "rank": 671
+  },
+  {
+   "id": "deepseek-coder-6-7b-base",
+   "name": "DeepSeek-Coder 6.7B Base",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 40.7,
+   "rank": 672
+  },
+  {
+   "id": "lfm2-1-2b",
+   "name": "LFM2 1.2B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.17,
+   "score": 40.7,
+   "rank": 673
+  },
+  {
+   "id": "llama-2-70b-chat",
+   "name": "Llama 2 70B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 68.98,
+   "score": 40.5,
+   "rank": 674
+  },
+  {
+   "id": "granite-3-0-2b",
+   "name": "Granite 3.0 2B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.63,
+   "score": 40.5,
+   "rank": 675
+  },
+  {
+   "id": "granite-8b-code-base-4k",
+   "name": "Granite 8B Code Base (4K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.05,
+   "score": 40.4,
+   "rank": 676
+  },
+  {
+   "id": "starcoder2-15b",
+   "name": "StarCoder2 15B",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.96,
+   "score": 40.4,
+   "rank": 677
+  },
+  {
+   "id": "llama-3-2-3b",
+   "name": "Llama 3.2 3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.21,
+   "score": 40.3,
+   "rank": 678
+  },
+  {
+   "id": "falcon-h1-3b-instruct",
+   "name": "Falcon-H1 3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.15,
+   "score": 40.3,
+   "rank": 679
+  },
+  {
+   "id": "phi-2",
+   "name": "Phi-2 (2.7B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.78,
+   "score": 40.2,
+   "rank": 680
+  },
+  {
+   "id": "speechless-code-mistral-7b-v1-0",
+   "name": "speechless-code-mistral-7b-v1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 40.2,
+   "rank": 681
+  },
+  {
+   "id": "llama-3-instruct-8b-simpo-v0-2",
+   "name": "Llama-3-Instruct-8B-SimPO-v0.2",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 40.2,
+   "rank": 682
+  },
+  {
+   "id": "qwen-14b-chat",
+   "name": "Qwen-14B-Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 14.2,
+   "score": 40.1,
+   "rank": 683
+  },
+  {
+   "id": "tulu-2-13b",
+   "name": "Tulu 2 13B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 40.1,
+   "rank": 684
+  },
+  {
+   "id": "falcon-180b-chat",
+   "name": "Falcon-180B-Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 180,
+   "score": 40.0,
+   "rank": 685
+  },
+  {
+   "id": "codellama-13b-instruct",
+   "name": "Code Llama 13B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.02,
+   "score": 40.0,
+   "rank": 686
+  },
+  {
+   "id": "mistralhermes-codepro-7b-v1",
+   "name": "MistralHermes-CodePro-7B-v1",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 40.0,
+   "rank": 687
+  },
+  {
+   "id": "llama-65b",
+   "name": "LLaMA 65B",
+   "category": "llm",
+   "released": null,
+   "params_b": 65.2,
+   "score": 39.9,
+   "rank": 688
+  },
+  {
+   "id": "phi-3-mini-4k-instruct",
+   "name": "Phi-3-mini-4k-instruct (Apr 2024)",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.82,
+   "score": 39.9,
+   "rank": 689
+  },
+  {
+   "id": "codegemma-7b",
+   "name": "CodeGemma 7B (v1.0)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.54,
+   "score": 39.9,
+   "rank": 690
+  },
+  {
+   "id": "apertus-8b-instruct-2509",
+   "name": "Apertus 8B Instruct (2509)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.05,
+   "score": 39.9,
+   "rank": 691
+  },
+  {
+   "id": "codellama-13b-python",
+   "name": "Code Llama 13B Python",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.02,
+   "score": 39.8,
+   "rank": 692
+  },
+  {
+   "id": "deepseek-v2-lite-chat",
+   "name": "DeepSeek-V2 Lite Chat (16B-A2.4B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.71,
+   "score": 39.6,
+   "rank": 693
+  },
+  {
+   "id": "granite-3b-code-instruct-2k",
+   "name": "Granite 3B Code Instruct (2K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.48,
+   "score": 39.5,
+   "rank": 694
+  },
+  {
+   "id": "tulu-2-dpo-13b",
+   "name": "Tulu 2 DPO 13B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 39.3,
+   "rank": 695
+  },
+  {
+   "id": "biomistral-7b",
+   "name": "BioMistral-7B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 39.2,
+   "rank": 697
+  },
+  {
+   "id": "solar-10-7b-instruct",
+   "name": "SOLAR 10.7B Instruct v1.0",
+   "category": "llm",
+   "released": null,
+   "params_b": 10.7,
+   "score": 39.1,
+   "rank": 698
+  },
+  {
+   "id": "code-tulu-2-7b",
+   "name": "Code Tulu 2 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 39.1,
+   "rank": 699
+  },
+  {
+   "id": "flan-t5-xxl",
+   "name": "Flan-T5 XXL",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.3,
+   "score": 39.0,
+   "rank": 700
+  },
+  {
+   "id": "gemma-2-2b",
+   "name": "Gemma 2 2B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.61,
+   "score": 39.0,
+   "rank": 701
+  },
+  {
+   "id": "yi-1-5-6b-base",
+   "name": "Yi-1.5 6B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.06,
+   "score": 39.0,
+   "rank": 702
+  },
+  {
+   "id": "dolphin-2-2-1-mistral-7b",
+   "name": "Dolphin 2.2.1 Mistral 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 38.7,
+   "rank": 703
+  },
+  {
+   "id": "gemma-1-1-7b",
+   "name": "Gemma 1.1 7B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.54,
+   "score": 38.6,
+   "rank": 704
+  },
+  {
+   "id": "granite-20b-code-base-8k",
+   "name": "Granite 20B Code Base (8K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 20.07,
+   "score": 38.6,
+   "rank": 705
+  },
+  {
+   "id": "granite-3-1-2b",
+   "name": "Granite 3.1 2B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.53,
+   "score": 38.5,
+   "rank": 706
+  },
+  {
+   "id": "phi-3-5-vision-instruct",
+   "name": "Phi-3.5-vision-instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 4.15,
+   "score": 38.5,
+   "rank": 707
+  },
+  {
+   "id": "codellama-7b-python",
+   "name": "Code Llama 7B Python",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 38.5,
+   "rank": 708
+  },
+  {
+   "id": "qwen1-5-7b-chat",
+   "name": "Qwen1.5 7B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.72,
+   "score": 38.4,
+   "rank": 709
+  },
+  {
+   "id": "codellama-13b",
+   "name": "Code Llama 13B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.02,
+   "score": 38.3,
+   "rank": 710
+  },
+  {
+   "id": "falcon3-3b",
+   "name": "Falcon3 3B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.23,
+   "score": 38.3,
+   "rank": 711
+  },
+  {
+   "id": "granite-3-2-2b",
+   "name": "Granite 3.2 2B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.53,
+   "score": 38.3,
+   "rank": 712
+  },
+  {
+   "id": "qwen2-5-coder-0-5b",
+   "name": "Qwen2.5 Coder 0.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.49,
+   "score": 38.3,
+   "rank": 713
+  },
+  {
+   "id": "vicuna-13b-v1-5",
+   "name": "Vicuna 13B v1.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 38.2,
+   "rank": 714
+  },
+  {
+   "id": "zephyr-7b-alpha",
+   "name": "Zephyr 7B alpha",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 38.2,
+   "rank": 715
+  },
+  {
+   "id": "yi-1-5-6b-chat",
+   "name": "Yi 1.5 6B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.06,
+   "score": 38.2,
+   "rank": 716
+  },
+  {
+   "id": "wizardlm-13b-v1-2",
+   "name": "WizardLM 13B V1.2",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 37.9,
+   "rank": 717
+  },
+  {
+   "id": "qwen2-5-1-5b",
+   "name": "Qwen2.5 1.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.54,
+   "score": 37.9,
+   "rank": 718
+  },
+  {
+   "id": "qwen2-vl-2b",
+   "name": "Qwen2-VL 2B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.21,
+   "score": 37.9,
+   "rank": 719
+  },
+  {
+   "id": "tulu-2-7b",
+   "name": "Tulu 2 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 37.8,
+   "rank": 720
+  },
+  {
+   "id": "mistral-7b-instruct-v0-2",
+   "name": "Mistral 7B Instruct v0.2",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 37.7,
+   "rank": 721
+  },
+  {
+   "id": "codellama-7b-instruct",
+   "name": "Code Llama 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 37.7,
+   "rank": 722
+  },
+  {
+   "id": "mpt-30b-chat",
+   "name": "MPT-30B-Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 30,
+   "score": 37.6,
+   "rank": 723
+  },
+  {
+   "id": "lfm2-700m",
+   "name": "LFM2 700M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.742,
+   "score": 37.6,
+   "rank": 724
+  },
+  {
+   "id": "qwen3-5-0-8b",
+   "name": "Qwen3.5 0.8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.87,
+   "score": 37.4,
+   "rank": 725
+  },
+  {
+   "id": "llama-33b",
+   "name": "LLaMA 33B",
+   "category": "llm",
+   "released": null,
+   "params_b": 32.5,
+   "score": 37.4,
+   "rank": 726
+  },
+  {
+   "id": "exaone-3-5-2-4b",
+   "name": "EXAONE 3.5 2.4B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.41,
+   "score": 37.3,
+   "rank": 727
+  },
+  {
+   "id": "xdan-l1-chat-rl-v1",
+   "name": "xDAN-L1-Chat-RL-v1",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 37.3,
+   "rank": 728
+  },
+  {
+   "id": "mistral-7b-v0-1",
+   "name": "Mistral 7B v0.1 (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 37.2,
+   "rank": 730
+  },
+  {
+   "id": "llama-3-8b-base",
+   "name": "Llama 3 8B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.03,
+   "score": 37.2,
+   "rank": 731
+  },
+  {
+   "id": "flan-t5-xl",
+   "name": "Flan-T5 XL",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.85,
+   "score": 37.1,
+   "rank": 732
+  },
+  {
+   "id": "gemma-7b-base",
+   "name": "Gemma 7B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.54,
+   "score": 37.0,
+   "rank": 733
+  },
+  {
+   "id": "tulu-2-dpo-7b",
+   "name": "Tulu 2 DPO 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 37.0,
+   "rank": 734
+  },
+  {
+   "id": "vicuna-13b-v1-3",
+   "name": "Vicuna 13B v1.3",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 37.0,
+   "rank": 735
+  },
+  {
+   "id": "granite-3-1-3b-a800m",
+   "name": "Granite 3.1 3B-A800M Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.3,
+   "score": 36.7,
+   "rank": 736
+  },
+  {
+   "id": "granite-3-0-3b-a800m",
+   "name": "Granite 3.0 3B-A800M Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.3,
+   "score": 36.7,
+   "rank": 737
+  },
+  {
+   "id": "starcoder2-7b",
+   "name": "StarCoder2 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.17,
+   "score": 36.5,
+   "rank": 738
+  },
+  {
+   "id": "vicuna-7b-v1-1",
+   "name": "Vicuna 7B v1.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 36.5,
+   "rank": 739
+  },
+  {
+   "id": "deepseek-r1-distill-qwen-1-5b",
+   "name": "DeepSeek R1 Distill Qwen 1.5B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.78,
+   "score": 36.4,
+   "rank": 740
+  },
+  {
+   "id": "deepseek-llm-7b-chat",
+   "name": "DeepSeek LLM 7B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 36.4,
+   "rank": 741
+  },
+  {
+   "id": "falcon-40b",
+   "name": "Falcon 40B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 41.8,
+   "score": 36.3,
+   "rank": 742
+  },
+  {
+   "id": "starcoder",
+   "name": "StarCoder 15.5B",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.82,
+   "score": 36.3,
+   "rank": 743
+  },
+  {
+   "id": "nous-hermes-13b",
+   "name": "Nous-Hermes-13b",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 36.2,
+   "rank": 744
+  },
+  {
+   "id": "eurus-2-7b-sft",
+   "name": "Eurus-2-7B-SFT",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.62,
+   "score": 36.1,
+   "rank": 745
+  },
+  {
+   "id": "qwen3-0-6b",
+   "name": "Qwen3 0.6B",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.75,
+   "score": 35.7,
+   "rank": 747
+  },
+  {
+   "id": "codellama-7b",
+   "name": "Code Llama 7B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 35.7,
+   "rank": 748
+  },
+  {
+   "id": "llama-2-13b",
+   "name": "Llama 2 13B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 35.5,
+   "rank": 749
+  },
+  {
+   "id": "llama-2-13b-chat",
+   "name": "Llama 2 13B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.02,
+   "score": 35.4,
+   "rank": 750
+  },
+  {
+   "id": "zephyr-7b-beta",
+   "name": "Zephyr 7B beta",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 35.3,
+   "rank": 751
+  },
+  {
+   "id": "guanaco-33b",
+   "name": "Guanaco 33B",
+   "category": "llm",
+   "released": null,
+   "params_b": 33,
+   "score": 35.2,
+   "rank": 752
+  },
+  {
+   "id": "starcoder2-3b",
+   "name": "StarCoder2 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.03,
+   "score": 35.1,
+   "rank": 753
+  },
+  {
+   "id": "granite-3b-code-base-2k",
+   "name": "Granite 3B Code Base (2K)",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.48,
+   "score": 35.0,
+   "rank": 754
+  },
+  {
+   "id": "starcoderbase",
+   "name": "StarCoderBase 15.5B",
+   "category": "llm",
+   "released": null,
+   "params_b": 15.5,
+   "score": 35.0,
+   "rank": 755
+  },
+  {
+   "id": "vicuna-7b-v1-5",
+   "name": "Vicuna 7B v1.5",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 34.9,
+   "rank": 756
+  },
+  {
+   "id": "chatglm3-6b-128k",
+   "name": "ChatGLM3 6B 128K",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 34.8,
+   "rank": 757
+  },
+  {
+   "id": "olmo-2-1b",
+   "name": "OLMo 2 1B Instruct (0425)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.48,
+   "score": 34.7,
+   "rank": 759
+  },
+  {
+   "id": "vicuna-7b-v1-3",
+   "name": "Vicuna 7B v1.3",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 34.7,
+   "rank": 760
+  },
+  {
+   "id": "stable-code-3b",
+   "name": "Stable Code 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.8,
+   "score": 34.5,
+   "rank": 761
+  },
+  {
+   "id": "t0",
+   "name": "T0 11B",
+   "category": "llm",
+   "released": null,
+   "params_b": 11,
+   "score": 34.5,
+   "rank": 762
+  },
+  {
+   "id": "orca-2-13b",
+   "name": "Orca 2 13B",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 34.4,
+   "rank": 763
+  },
+  {
+   "id": "deepseek-coder-1-3b-base",
+   "name": "DeepSeek-Coder 1.3B Base",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.3,
+   "score": 34.2,
+   "rank": 764
+  },
+  {
+   "id": "qwen1-5-4b-chat",
+   "name": "Qwen1.5 4B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.95,
+   "score": 34.1,
+   "rank": 765
+  },
+  {
+   "id": "gemma-7b",
+   "name": "Gemma 7B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 8.54,
+   "score": 33.9,
+   "rank": 766
+  },
+  {
+   "id": "mistral-7b-instruct-v0-1",
+   "name": "Mistral 7B Instruct v0.1",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 33.9,
+   "rank": 767
+  },
+  {
+   "id": "codegemma-2b",
+   "name": "CodeGemma 2B (v1.0)",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.51,
+   "score": 33.5,
+   "rank": 770
+  },
+  {
+   "id": "qwen2-1-5b",
+   "name": "Qwen2 1.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.54,
+   "score": 33.3,
+   "rank": 771
+  },
+  {
+   "id": "falcon-h1-1-5b-instruct",
+   "name": "Falcon-H1 1.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.55,
+   "score": 33.3,
+   "rank": 772
+  },
+  {
+   "id": "ghost-7b-alpha",
+   "name": "Ghost 7B Alpha",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.24,
+   "score": 33.3,
+   "rank": 773
+  },
+  {
+   "id": "gemma-3-1b",
+   "name": "Gemma 3 1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1,
+   "score": 33.1,
+   "rank": 774
+  },
+  {
+   "id": "smollm2-1-7b",
+   "name": "SmolLM2 1.7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.71,
+   "score": 32.8,
+   "rank": 775
+  },
+  {
+   "id": "qwen-7b-base",
+   "name": "Qwen-7B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.72,
+   "score": 32.8,
+   "rank": 776
+  },
+  {
+   "id": "opt-175b",
+   "name": "OPT-175B",
+   "category": "llm",
+   "released": null,
+   "params_b": 175,
+   "score": 32.8,
+   "rank": 777
+  },
+  {
+   "id": "lfm2-350m",
+   "name": "LFM2 350M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.354,
+   "score": 32.7,
+   "rank": 778
+  },
+  {
+   "id": "bloomz",
+   "name": "BLOOMZ 176B",
+   "category": "llm",
+   "released": null,
+   "params_b": 176.2,
+   "score": 32.7,
+   "rank": 779
+  },
+  {
+   "id": "phi-1-5",
+   "name": "Phi-1.5 (1.3B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.42,
+   "score": 32.6,
+   "rank": 780
+  },
+  {
+   "id": "starcoderbase-7b",
+   "name": "StarCoderBase 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.53,
+   "score": 32.6,
+   "rank": 781
+  },
+  {
+   "id": "llama-3-2-1b",
+   "name": "Llama 3.2 1B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.24,
+   "score": 32.4,
+   "rank": 783
+  },
+  {
+   "id": "llama-13b",
+   "name": "LLaMA 13B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 32.4,
+   "rank": 784
+  },
+  {
+   "id": "qwen-7b-chat",
+   "name": "Qwen-7B-Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.72,
+   "score": 32.0,
+   "rank": 785
+  },
+  {
+   "id": "llama-2-7b-chat",
+   "name": "Llama 2 7B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 31.9,
+   "rank": 786
+  },
+  {
+   "id": "llama-2-7b",
+   "name": "Llama 2 7B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.74,
+   "score": 31.8,
+   "rank": 787
+  },
+  {
+   "id": "koala-13b",
+   "name": "Koala 13B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 31.8,
+   "rank": 788
+  },
+  {
+   "id": "olmo-7b-instruct",
+   "name": "OLMo 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.89,
+   "score": 31.8,
+   "rank": 789
+  },
+  {
+   "id": "flan-t5-large",
+   "name": "Flan-T5 Large",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.783,
+   "score": 31.5,
+   "rank": 791
+  },
+  {
+   "id": "falcon-40b-instruct",
+   "name": "Falcon 40B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 41.8,
+   "score": 31.1,
+   "rank": 792
+  },
+  {
+   "id": "granite-3-1-1b-a400m",
+   "name": "Granite 3.1 1B-A400M Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.3,
+   "score": 31.0,
+   "rank": 793
+  },
+  {
+   "id": "gemma-2b-base",
+   "name": "Gemma 2B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.51,
+   "score": 30.8,
+   "rank": 794
+  },
+  {
+   "id": "falcon-7b",
+   "name": "Falcon 7B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.22,
+   "score": 30.6,
+   "rank": 795
+  },
+  {
+   "id": "gemma-1-1-2b",
+   "name": "Gemma 1.1 2B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.51,
+   "score": 30.6,
+   "rank": 796
+  },
+  {
+   "id": "alpaca-7b",
+   "name": "Alpaca 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 30.5,
+   "rank": 797
+  },
+  {
+   "id": "baichuan2-7b-base",
+   "name": "Baichuan2-7B-Base",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 30.4,
+   "rank": 798
+  },
+  {
+   "id": "llama-7b",
+   "name": "LLaMA 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.7,
+   "score": 30.2,
+   "rank": 799
+  },
+  {
+   "id": "nexusraven-v2-13b",
+   "name": "NexusRaven V2 13B",
+   "category": "llm",
+   "released": null,
+   "params_b": 13.02,
+   "score": 30.2,
+   "rank": 800
+  },
+  {
+   "id": "mpt-7b",
+   "name": "MPT-7B (base)",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.7,
+   "score": 30.1,
+   "rank": 801
+  },
+  {
+   "id": "chatglm3-6b",
+   "name": "ChatGLM3-6B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.24,
+   "score": 29.9,
+   "rank": 802
+  },
+  {
+   "id": "qwen2-5-0-5b",
+   "name": "Qwen2.5 0.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.49,
+   "score": 29.7,
+   "rank": 803
+  },
+  {
+   "id": "olmo-7b",
+   "name": "OLMo 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.89,
+   "score": 29.6,
+   "rank": 804
+  },
+  {
+   "id": "open-llama-7b-v2",
+   "name": "OpenLLaMA 7B v2",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 29.6,
+   "rank": 805
+  },
+  {
+   "id": "stablelm-3b-4e1t",
+   "name": "StableLM-3B-4E1T",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.8,
+   "score": 29.5,
+   "rank": 806
+  },
+  {
+   "id": "starcoderbase-3b",
+   "name": "StarCoderBase 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3,
+   "score": 29.5,
+   "rank": 807
+  },
+  {
+   "id": "opt-66b",
+   "name": "OPT-66B",
+   "category": "llm",
+   "released": null,
+   "params_b": 66,
+   "score": 29.4,
+   "rank": 808
+  },
+  {
+   "id": "stablelm-base-alpha-7b-v2",
+   "name": "StableLM-Base-Alpha 7B v2",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.89,
+   "score": 29.4,
+   "rank": 809
+  },
+  {
+   "id": "granite-3-0-1b-a400m",
+   "name": "Granite 3.0 1B-A400M Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.3,
+   "score": 29.4,
+   "rank": 810
+  },
+  {
+   "id": "mpt-7b-chat",
+   "name": "MPT-7B-Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 29.3,
+   "rank": 811
+  },
+  {
+   "id": "gpt4all-13b-snoozy",
+   "name": "GPT4All-13B-Snoozy",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 29.1,
+   "rank": 812
+  },
+  {
+   "id": "eurollm-1-7b-instruct",
+   "name": "EuroLLM 1.7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.66,
+   "score": 29.1,
+   "rank": 813
+  },
+  {
+   "id": "granite-4-0-h-350m",
+   "name": "Granite 4.0 H 350M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.34,
+   "score": 28.8,
+   "rank": 815
+  },
+  {
+   "id": "bloomz-7b1",
+   "name": "BLOOMZ 7.1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.07,
+   "score": 28.8,
+   "rank": 816
+  },
+  {
+   "id": "bloom",
+   "name": "BLOOM 176B",
+   "category": "llm",
+   "released": null,
+   "params_b": 176.2,
+   "score": 28.6,
+   "rank": 817
+  },
+  {
+   "id": "gemma-2b",
+   "name": "Gemma 2B IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.51,
+   "score": 28.6,
+   "rank": 818
+  },
+  {
+   "id": "opt-30b",
+   "name": "OPT-30B",
+   "category": "llm",
+   "released": null,
+   "params_b": 30,
+   "score": 28.0,
+   "rank": 819
+  },
+  {
+   "id": "ul2-20b",
+   "name": "UL2 20B",
+   "category": "llm",
+   "released": null,
+   "params_b": 20,
+   "score": 28.0,
+   "rank": 820
+  },
+  {
+   "id": "granite-4-0-350m",
+   "name": "Granite 4.0 350M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.352,
+   "score": 27.9,
+   "rank": 821
+  },
+  {
+   "id": "gpt-neox-20b",
+   "name": "GPT-NeoX-20B",
+   "category": "llm",
+   "released": null,
+   "params_b": 20.55,
+   "score": 27.8,
+   "rank": 822
+  },
+  {
+   "id": "qwen2-0-5b",
+   "name": "Qwen2 0.5B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.49,
+   "score": 27.8,
+   "rank": 823
+  },
+  {
+   "id": "redpajama-incite-7b-base",
+   "name": "RedPajama-INCITE 7B Base",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.9,
+   "score": 27.6,
+   "rank": 824
+  },
+  {
+   "id": "chatglm2-6b",
+   "name": "ChatGLM2-6B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6,
+   "score": 27.5,
+   "rank": 825
+  },
+  {
+   "id": "rwkv-4-raven-14b",
+   "name": "RWKV-4-Raven 14B",
+   "category": "llm",
+   "released": null,
+   "params_b": 14,
+   "score": 27.3,
+   "rank": 826
+  },
+  {
+   "id": "bloomz-3b",
+   "name": "BLOOMZ 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3,
+   "score": 26.5,
+   "rank": 828
+  },
+  {
+   "id": "tk-instruct-11b-def",
+   "name": "Tk-Instruct 11B (def)",
+   "category": "llm",
+   "released": null,
+   "params_b": 11,
+   "score": 26.4,
+   "rank": 829
+  },
+  {
+   "id": "falcon3-1b",
+   "name": "Falcon3 1B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.67,
+   "score": 26.3,
+   "rank": 830
+  },
+  {
+   "id": "qwen1-5-1-8b-chat",
+   "name": "Qwen1.5 1.8B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.84,
+   "score": 26.3,
+   "rank": 831
+  },
+  {
+   "id": "opt-13b",
+   "name": "OPT-13B (13 billion parameters)",
+   "category": "llm",
+   "released": null,
+   "params_b": 13,
+   "score": 25.9,
+   "rank": 832
+  },
+  {
+   "id": "falcon-7b-instruct",
+   "name": "Falcon 7B Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.22,
+   "score": 25.6,
+   "rank": 834
+  },
+  {
+   "id": "oasst-sft-4-pythia-12b",
+   "name": "OpenAssistant SFT-4 Pythia 12B",
+   "category": "llm",
+   "released": null,
+   "params_b": 12,
+   "score": 25.1,
+   "rank": 835
+  },
+  {
+   "id": "flan-t5-base",
+   "name": "Flan-T5 Base",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.248,
+   "score": 24.8,
+   "rank": 836
+  },
+  {
+   "id": "redpajama-incite-base-3b-v1",
+   "name": "RedPajama-INCITE Base 3B v1",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.8,
+   "score": 24.8,
+   "rank": 837
+  },
+  {
+   "id": "pythia-12b",
+   "name": "Pythia 12B",
+   "category": "llm",
+   "released": null,
+   "params_b": 11.8,
+   "score": 24.7,
+   "rank": 839
+  },
+  {
+   "id": "gpt-j-6b",
+   "name": "GPT-J 6B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.05,
+   "score": 24.6,
+   "rank": 840
+  },
+  {
+   "id": "open-llama-3b-v2",
+   "name": "OpenLLaMA 3B v2",
+   "category": "llm",
+   "released": null,
+   "params_b": null,
+   "score": 24.6,
+   "rank": 841
+  },
+  {
+   "id": "chatglm-6b",
+   "name": "ChatGLM-6B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.2,
+   "score": 24.5,
+   "rank": 842
+  },
+  {
+   "id": "stablelm-base-alpha-3b-v2",
+   "name": "StableLM-Base-Alpha 3B v2",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.8,
+   "score": 24.0,
+   "rank": 843
+  },
+  {
+   "id": "opt-6-7b",
+   "name": "OPT-6.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.7,
+   "score": 23.7,
+   "rank": 844
+  },
+  {
+   "id": "t0-3b",
+   "name": "T0 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3,
+   "score": 23.2,
+   "rank": 845
+  },
+  {
+   "id": "qwen1-5-0-5b-chat",
+   "name": "Qwen1.5 0.5B Chat",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.62,
+   "score": 23.1,
+   "rank": 846
+  },
+  {
+   "id": "bloomz-1b7",
+   "name": "BLOOMZ 1.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.72,
+   "score": 23.1,
+   "rank": 847
+  },
+  {
+   "id": "pythia-6-9b",
+   "name": "Pythia 6.9B",
+   "category": "llm",
+   "released": null,
+   "params_b": 6.86,
+   "score": 22.8,
+   "rank": 848
+  },
+  {
+   "id": "t0pp",
+   "name": "T0++ (T0pp) 11B",
+   "category": "llm",
+   "released": null,
+   "params_b": 11,
+   "score": 22.5,
+   "rank": 849
+  },
+  {
+   "id": "phi-1",
+   "name": "Phi-1 (1.3B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.42,
+   "score": 22.3,
+   "rank": 850
+  },
+  {
+   "id": "dolly-v2-12b",
+   "name": "Dolly v2 12B",
+   "category": "llm",
+   "released": null,
+   "params_b": 12,
+   "score": 22.2,
+   "rank": 851
+  },
+  {
+   "id": "smollm2-360m",
+   "name": "SmolLM2 360M Instruct",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.362,
+   "score": 21.7,
+   "rank": 852
+  },
+  {
+   "id": "fastchat-t5-3b",
+   "name": "FastChat-T5 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3,
+   "score": 21.0,
+   "rank": 853
+  },
+  {
+   "id": "olmo-1b",
+   "name": "OLMo 1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.18,
+   "score": 20.8,
+   "rank": 854
+  },
+  {
+   "id": "bloom-7b1",
+   "name": "BLOOM 7.1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.07,
+   "score": 20.6,
+   "rank": 855
+  },
+  {
+   "id": "pythia-2-8b",
+   "name": "Pythia 2.8B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.78,
+   "score": 20.1,
+   "rank": 856
+  },
+  {
+   "id": "pythia-2-8b-deduped",
+   "name": "Pythia 2.8B (deduped)",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.91,
+   "score": 19.8,
+   "rank": 857
+  },
+  {
+   "id": "falcon-rw-1b",
+   "name": "Falcon-RW 1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.3,
+   "score": 19.5,
+   "rank": 858
+  },
+  {
+   "id": "opt-2-7b",
+   "name": "OPT-2.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.7,
+   "score": 18.6,
+   "rank": 859
+  },
+  {
+   "id": "gpt-neo-2-7b",
+   "name": "GPT-Neo 2.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 2.7,
+   "score": 17.9,
+   "rank": 860
+  },
+  {
+   "id": "stablelm-tuned-alpha-7b",
+   "name": "StableLM-Tuned-Alpha 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7,
+   "score": 17.9,
+   "rank": 861
+  },
+  {
+   "id": "bloomz-1b1",
+   "name": "BLOOMZ 1.1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.07,
+   "score": 17.9,
+   "rank": 862
+  },
+  {
+   "id": "t5-large",
+   "name": "T5 Large",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.738,
+   "score": 16.7,
+   "rank": 863
+  },
+  {
+   "id": "flan-t5-small",
+   "name": "Flan-T5 Small",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.077,
+   "score": 16.3,
+   "rank": 864
+  },
+  {
+   "id": "gemma-3-270m",
+   "name": "Gemma 3 270M IT",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.27,
+   "score": 16.2,
+   "rank": 865
+  },
+  {
+   "id": "bloom-3b",
+   "name": "BLOOM 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3,
+   "score": 16.1,
+   "rank": 866
+  },
+  {
+   "id": "bloomz-560m",
+   "name": "BLOOMZ 560M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.559,
+   "score": 14.5,
+   "rank": 868
+  },
+  {
+   "id": "opt-1-3b",
+   "name": "OPT-1.3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.3,
+   "score": 14.3,
+   "rank": 869
+  },
+  {
+   "id": "t5-base",
+   "name": "T5 Base",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.223,
+   "score": 14.1,
+   "rank": 870
+  },
+  {
+   "id": "pythia-1-4b",
+   "name": "Pythia 1.4B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.41,
+   "score": 13.9,
+   "rank": 871
+  },
+  {
+   "id": "pythia-1b",
+   "name": "Pythia 1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.01,
+   "score": 12.2,
+   "rank": 872
+  },
+  {
+   "id": "gpt-neo-1-3b",
+   "name": "GPT-Neo 1.3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.3,
+   "score": 11.9,
+   "rank": 875
+  },
+  {
+   "id": "t5-small",
+   "name": "T5 Small",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.061,
+   "score": 11.8,
+   "rank": 876
+  },
+  {
+   "id": "bloom-1b7",
+   "name": "BLOOM 1.7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.72,
+   "score": 10.8,
+   "rank": 877
+  },
+  {
+   "id": "zyte-1b",
+   "name": "Zyte-1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.1,
+   "score": 10.6,
+   "rank": 878
+  },
+  {
+   "id": "stablelm-base-alpha-7b",
+   "name": "StableLM-Base-Alpha 7B",
+   "category": "llm",
+   "released": null,
+   "params_b": 7.9,
+   "score": 8.3,
+   "rank": 880
+  },
+  {
+   "id": "pythia-410m",
+   "name": "Pythia 410M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.405,
+   "score": 7.7,
+   "rank": 881
+  },
+  {
+   "id": "bloom-1b1",
+   "name": "BLOOM 1.1B",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.07,
+   "score": 7.0,
+   "rank": 883
+  },
+  {
+   "id": "gpt-2-xl",
+   "name": "GPT-2 XL (1.5B)",
+   "category": "llm",
+   "released": null,
+   "params_b": 1.558,
+   "score": 6.6,
+   "rank": 884
+  },
+  {
+   "id": "opt-350m",
+   "name": "OPT-350M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.35,
+   "score": 1.1,
+   "rank": 886
+  },
+  {
+   "id": "stablelm-base-alpha-3b",
+   "name": "StableLM-Base-Alpha 3B",
+   "category": "llm",
+   "released": null,
+   "params_b": 3.6,
+   "score": 0.6,
+   "rank": 889
+  },
+  {
+   "id": "bloom-560m",
+   "name": "BLOOM 560M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.559,
+   "score": 0.1,
+   "rank": 890
+  },
+  {
+   "id": "pythia-160m",
+   "name": "Pythia 160M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.162,
+   "score": -1.9,
+   "rank": 891
+  },
+  {
+   "id": "gpt-2-large",
+   "name": "GPT-2 Large (774M)",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.774,
+   "score": -2.9,
+   "rank": 892
+  },
+  {
+   "id": "opt-125m",
+   "name": "OPT-125M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.125,
+   "score": -3.0,
+   "rank": 893
+  },
+  {
+   "id": "gpt-neo-125m",
+   "name": "GPT-Neo 125M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.125,
+   "score": -3.2,
+   "rank": 894
+  },
+  {
+   "id": "gpt-2-medium",
+   "name": "GPT-2 Medium (355M)",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.355,
+   "score": -5.2,
+   "rank": 895
+  },
+  {
+   "id": "gpt-2-small",
+   "name": "GPT-2 Small (124M)",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.124,
+   "score": -12.8,
+   "rank": 896
+  },
+  {
+   "id": "pythia-70m",
+   "name": "Pythia 70M",
+   "category": "llm",
+   "released": null,
+   "params_b": 0.0704,
+   "score": -12.8,
+   "rank": 897
+  }
+ ]
+}

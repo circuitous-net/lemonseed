@@ -228,6 +228,59 @@ and code-quality win of the plan.
    weights file; reboot mid-pull still lands in the interstitial; the
    catalog's 12 models all load from CP-registered definitions.
 
+> **P2 pre-flight verification (2026-12-07, live lemond 2026.47.1 on the dev
+> host, appliance-shaped config).** Every endpoint semantic below was exercised
+> empirically before implementation; this is ground truth for P5.2.
+>
+> - **Registration (`POST /v1/models/register`):** writes to `user_models.json`
+>   beside the server's state dir (config dir), persists across restart with
+>   correct `downloaded` flags, and is idempotent — re-registering the same
+>   definition updates in place. Response: `{canonical_model_name: "user.X",
+>   model: {...}}`. The user entry lists under its **unprefixed** name (the
+>   built-in twin shows as `builtin.X`) with labels `["chat", "custom"]` and
+>   **no `size`** — sizes must come from the catalog side. Registration is
+>   refused unless lemond can run the recipe ("llama-server not found in
+>   PATH") — an *installable* backend suffices, a merely-fetchable one does
+>   not. On the appliance the Nix-built native `*_bin`s satisfy this; a probe
+>   box without them cannot even register.
+> - **Pull jobs (`POST /v1/pull`):** the load-bearing combination is
+>   `{stream: true, subscribe: false}` — the server answers at once with a job
+>   snapshot (`id: "model:<name>"`, `type: "model"`) and the job then reports
+>   through `GET /v1/downloads` (status/percent/bytes/cumulative fields) and is
+>   controlled by `POST /v1/downloads/control {id, action}`. With the defaults
+>   (`stream: false`, or `subscribe: true`) the call **blocks until completion**
+>   and nothing ever appears in `/v1/downloads` — this is why casual probes
+>   see an empty listing; it is not a bug.
+> - **Cancel + resume:** `action: cancel` flips the job to `cancelled`,
+>   `running=false`, keeps partial files (1.8 GB of 5 GB kept in the probe);
+>   a re-pull resumes — `bytes_previously_downloaded` credited the partials.
+> - **Backend installs** (`POST /v1/install`) surface as `type: "backend"`
+>   jobs with id `backend:<recipe>:<backend>` on the same `/v1/downloads`
+>   surface. A failed install (upstream release asset 404 in this build) stays
+>   listed as an `error` job until a client removes it.
+> - **Model deletion** is not a public HTTP route: `lemonade delete <name>`
+>   (CLI, server-authenticated) removes weights and the `user_models.json`
+>   entry. The CP's GC/uninstall paths must shell out to it or use
+>   `/internal/*` equivalents.
+> - **Catalog listing:** built-in + user models list at
+>   `GET /api/v1/models?show_all=true` (fields: id, checkpoints, recipe,
+>   labels, size in GB, suggested, downloaded). **The listing is
+>   runnability-filtered**: recipes whose only backends are guest-tier or
+>   unsupported are hidden until installable — with `no_fetch_executables =
+>   true` and no native backend, 47.1 lists only 4 collection.omni entries;
+>   with the flag off, all ~130 llamacpp/HRX/etc. entries appear. The
+>   built-in `server_models.json` ships in the package under
+>   `share/lemonade-server/resources/` (~200 entries across GGUF/HRX/Hybrid/
+>   NPU/DS4/vLLM recipes) — that is D41/D44's build-time ground truth for
+>   checkpoint verification. Entries are lean (checkpoint, recipe, labels,
+>   size); there is **no upstream family/version field** — Matt's filter design
+>   (family regex + min version + description) applies to names.
+> - **Not yet verified (needs hardware):** whether the listing also filters by
+>   VRAM fit or only by recipe runnability — if only the latter, the CP still
+>   ranks/filters by `size` for the "largest that fits" pick; and open
+>   question #6 (`no_fetch_executables = true` vs container pulls) still waits
+>   on P5.3 bring-up with a real container backend offered.
+
 ### P3 — Container backends (the destination)
 
 Own milestone; expect the beta channel to carry it first.
