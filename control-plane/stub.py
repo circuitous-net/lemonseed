@@ -4854,8 +4854,8 @@ lights and no network, until someone presses the power button on the box.</p>
 <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
 <div id="model-cards" class="model-cards"></div>
 <div class="model-legend">
-<span class="model-legend-row"><strong>SMART:</strong> An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
-<span class="model-legend-row"><strong>SIZE:</strong> The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
+<span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
+<span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
 </div>
 </section>
 </div>
@@ -4984,19 +4984,18 @@ async function loadModelPicker() {{ await settingsPicker.load(); }}
 
 async function chooseFamily(family) {{ await settingsPicker.choose(family); }}
 
-// Real pull progress (P5.2 feedback): polls every 3 s while work is in flight,
-// then stops; the state rendering itself lives in the shared component.
+// Real pull/load progress (P5.2 feedback): polls on a fixed 3 s cadence for
+// as long as the page lives — it must NOT stop once a model reaches ready,
+// or the next switch renders no progress at all; /api/models is cheap
+// (hardware probes are TTL-cached). The state rendering itself lives in the
+// shared component.
 let _cardProgressPoll = null;
-function stopCardProgressPoll() {{
-  if (_cardProgressPoll) {{ clearInterval(_cardProgressPoll); _cardProgressPoll = null; }}
-}}
 async function pollCardProgress() {{
   try {{
     const res = await portalFetch('/_lemonseed/api/models');
     if (!res.ok) return;
     const data = await res.json();
     settingsPicker.applyStates(data.plan, data.download || {{}});
-    if ((data.download || {{}}).state !== 'preparing') stopCardProgressPoll();
   }} catch (_err) {{}}
 }}
 if (!_cardProgressPoll) {{

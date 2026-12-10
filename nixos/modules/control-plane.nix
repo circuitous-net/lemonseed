@@ -42,7 +42,7 @@ let
        ${cpSrc}/mcp_proxy.py ${cpSrc}/health.py \
        ${cpSrc}/litellm.py \
        ${cpSrc}/words-en_US.txt "$out/"
-    cp ${cpSrc}/catalog/models.json "$out/catalog/"
+    cp ${cpSrc}/catalog/models.json ${cpSrc}/catalog/whatmodel-scores.json "$out/catalog/"
     cp -r ${cpSrc}/static/brand/. "$out/static/brand/"
     # M9 P2: build the merged module catalog into the image, then copy the
     # modules tree beside it. The loader reads the catalog from here (and

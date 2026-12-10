@@ -337,7 +337,7 @@ input, select {
  * SMART/SIZE facts stacked small; the description takes the remaining width;
  * the progress track spans the full card as its own bottom row. */
 .model-card {
-  display: grid; grid-template-columns: minmax(0, 33%) 1fr; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 25%) 1fr; align-items: start;
   gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); cursor: pointer;
   border: 1px solid var(--line); border-radius: var(--rd-1); background: transparent;
   text-align: left; color: inherit; font: inherit; width: 100%;
@@ -387,13 +387,16 @@ input, select {
   color: var(--text-dk-2); font-size: 0.75rem; letter-spacing: 0.04em;
 }
 .model-card-desc { color: var(--text-dk-2); font-size: 0.85rem; line-height: 1.4; margin: 0; }
-/* Explains SMART and SIZE below the model boxes (one row per fact). */
+/* Explains SMART and SIZE below the model boxes: a two-column grid — narrow
+ * term column just wide enough for the words, description beside it, all
+ * cells top-aligned so wrapped text stays level with the term. */
 .model-legend {
+  display: grid; grid-template-columns: auto 1fr;
+  gap: var(--sp-0) var(--sp-2); align-items: start;
   color: var(--text-dk-2); font-size: 0.8rem; line-height: 1.45;
   margin: var(--sp-1) 0 0;
 }
-.model-legend-row { display: block; }
-.model-legend-row + .model-legend-row { margin-top: var(--sp-0); }
+.model-legend-term { font-weight: 600; white-space: nowrap; }
 @media (max-width: 560px) {
   /* Stacked single column on narrow screens: description drops below the
    * facts instead of beside them. */
