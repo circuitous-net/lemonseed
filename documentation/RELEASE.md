@@ -268,9 +268,15 @@ and a box on the stable channel tests the promoted release and keeps it.
 
    - The **notes are the changelog** — the control plane surfaces them
      verbatim as "release notes" in the update flow, so write them for the
-     household, not for developers. Review the generated
-     `out/release-<version>.notes.md` before publishing; edit it and re-run
-     with `RELEASE_NOTES_FILE` if the generated text needs a pass.
+     household, not for developers.
+   - **The three-way precedence (learned from the first production publish,
+     which clobbered hand-written notes):** `RELEASE_NOTES_FILE=<path>` wins;
+     failing that, an existing
+     `out/release-<version>.notes.md` is treated as hand-written and published
+     as-is — never overwritten; only when neither exists are notes generated
+     to the default path. Keep hand-written notes at a *different* filename
+     while drafting (e.g. `.notes.md.orig`), or rely on this precedence and
+     edit the file in place between runs.
    - Asset uploads are resumable-by-retry; a mid-upload `502` leaves an empty
      starter asset that is safe to delete and re-upload. Re-uploading an
      existing filename is a `422` — delete the old asset first.

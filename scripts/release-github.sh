@@ -138,24 +138,39 @@ else
   fi
 fi
 
-NOTES_FILE="${RELEASE_NOTES_FILE:-${ROOT}/out/release-${VERSION}.notes.md}"
-{
-  echo "# Lemonseed ${VERSION}"
-  echo
-  echo "${SUMMARY}."
-  if [[ -n "${RELEASE_NOTES_EXTRA:-}" ]]; then
+# --- Release notes ------------------------------------------------------------
+# Three cases, in priority order:
+#   1. RELEASE_NOTES_FILE=<path> — publish those notes as-is (never written to).
+#   2. out/release-<version>.notes.md already exists — it is hand-written;
+#      publish it as-is and never overwrite it.
+#   3. Otherwise — generate CHANGELOG-style notes at the default path, where
+#      they can be reviewed and edited; a re-run then publishes them (case 2).
+DEFAULT_NOTES_FILE="${ROOT}/out/release-${VERSION}.notes.md"
+if [[ -n "${RELEASE_NOTES_FILE:-}" ]]; then
+  NOTES_FILE="${RELEASE_NOTES_FILE}"
+  echo "==> Using hand-written notes from RELEASE_NOTES_FILE: ${NOTES_FILE}"
+elif [[ -f "${DEFAULT_NOTES_FILE}" ]]; then
+  NOTES_FILE="${DEFAULT_NOTES_FILE}"
+  echo "==> Using existing hand-written notes: ${NOTES_FILE} (delete the file to regenerate)"
+else
+  NOTES_FILE="${DEFAULT_NOTES_FILE}"
+  {
+    echo "# Lemonseed ${VERSION}"
     echo
-    echo "${RELEASE_NOTES_EXTRA}"
-  fi
-  for bucket in "${ORDER[@]}"; do
-    echo
-    echo "## ${bucket}"
-    echo "${GROUPED[${bucket}]}"
-  done
-} >"${NOTES_FILE}"
-
-echo "==> Generated release notes: ${NOTES_FILE}"
-cat "${NOTES_FILE}"
+    echo "${SUMMARY}."
+    if [[ -n "${RELEASE_NOTES_EXTRA:-}" ]]; then
+      echo
+      echo "${RELEASE_NOTES_EXTRA}"
+    fi
+    for bucket in "${ORDER[@]}"; do
+      echo
+      echo "## ${bucket}"
+      echo "${GROUPED[${bucket}]}"
+    done
+  } >"${NOTES_FILE}"
+  echo "==> Generated release notes: ${NOTES_FILE}"
+  cat "${NOTES_FILE}"
+fi
 
 # --- Publish ------------------------------------------------------------------
 ASSETS=()
@@ -169,5 +184,4 @@ gh release create "${TAG}" "${PRERELEASE[@]}" \
   --title "${VERSION}" \
   --notes-file "${NOTES_FILE}" \
   "${ASSETS[@]}"
-
 echo "==> Published: https://github.com/$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/([^/.]+)(\.git)?$#\1/\2#')/releases/tag/${TAG}"
