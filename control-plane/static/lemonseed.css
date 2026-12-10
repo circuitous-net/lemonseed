@@ -333,9 +333,12 @@ input, select {
  */
 .model-cards { display: flex; flex-direction: column; gap: var(--sp-0); margin: var(--sp-0) 0; }
 /* Each model bubble IS the button. */
+/* Card layout (BM-3 feedback): left column (~⅓) carries flag + name and the
+ * SMART/SIZE facts stacked small; the description takes the remaining width;
+ * the progress track spans the full card as its own bottom row. */
 .model-card {
-  display: grid; grid-template-columns: auto minmax(0, 30%) 1fr; align-items: center;
-  gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); cursor: pointer;
+  display: grid; grid-template-columns: minmax(0, 33%) 1fr; align-items: start;
+  gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); cursor: pointer;
   border: 1px solid var(--line); border-radius: var(--rd-1); background: transparent;
   text-align: left; color: inherit; font: inherit; width: 100%;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -372,23 +375,29 @@ input, select {
 }
 .model-card.downloading { cursor: progress; }
 .model-card.downloading .card-progress { visibility: visible; }
-/* Second line under the title: download/memory size + whatmodel.sh quality
- * score, small grey text (spans the full card width like a second row). */
-.model-card-meta {
-  grid-column: 1 / -1;
+/* Left column: flag + name share one line; SMART and SIZE stack small. */
+.model-card-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.model-card-head { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.model-card-flag { font-size: 1.3rem; line-height: 1; }
+.model-card-name {
+  font-weight: 600; font-size: 0.95rem; line-height: 1.3;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.model-card-score, .model-card-size {
   color: var(--text-dk-2); font-size: 0.75rem; letter-spacing: 0.04em;
 }
-/* Explains SIZE and SCORE below the model boxes. */
+.model-card-desc { color: var(--text-dk-2); font-size: 0.85rem; line-height: 1.4; margin: 0; }
+/* Explains SMART and SIZE below the model boxes (one row per fact). */
 .model-legend {
   color: var(--text-dk-2); font-size: 0.8rem; line-height: 1.45;
   margin: var(--sp-1) 0 0;
 }
-.model-card-flag { font-size: 1.3rem; line-height: 1; }
-.model-card-name { font-weight: 600; font-size: 0.95rem; line-height: 1.3; }
-.model-card-desc { color: var(--text-dk-2); font-size: 0.85rem; line-height: 1.4; margin: 0; }
+.model-legend-row { display: block; }
+.model-legend-row + .model-legend-row { margin-top: var(--sp-0); }
 @media (max-width: 560px) {
-  .model-card { grid-template-columns: auto 1fr; }
-  .model-card-desc { grid-column: 1 / -1; }
+  /* Stacked single column on narrow screens: description drops below the
+   * facts instead of beside them. */
+  .model-card { grid-template-columns: 1fr; }
 }
 
 /* --- Chat-interface panel --------------------------------------------------

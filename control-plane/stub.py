@@ -3939,14 +3939,9 @@ def settings_rail() -> str:
 # script block below — it only decides where the cards mount and what a
 # refusal says there.
 MODEL_PICKER_JS = r"""
-// Card second line: download/memory size + whatmodel.sh quality score.
-function modelCardMeta(best) {
-  const bits = [];
-  if (best && best.weights_gb != null) bits.push('SIZE: ' + Number(best.weights_gb).toFixed(1) + 'GB');
-  if (best && best.score != null) bits.push('SCORE: ' + Math.round(Number(best.score)));
-  return bits.join(' | ');
-}
-
+// Card layout (BM-3 feedback): left column = flag + name with SMART and SIZE
+// stacked small beneath; right column = the description. Each fact renders on
+// its own line and is omitted when unknown.
 function makeModelCard(opts) {
   const card = document.createElement('button');
   card.type = 'button';
@@ -3954,26 +3949,41 @@ function makeModelCard(opts) {
     + (opts.selected ? ' selected' : '')
     + (opts.loaded ? ' active' : '')
     + (opts.fits ? '' : ' unfit');
-  const nameEl = document.createElement('span');
-  nameEl.className = 'model-card-name';
-  nameEl.textContent = opts.name;
-  card.appendChild(nameEl);
-  if (opts.meta) {
-    const metaEl = document.createElement('span');
-    metaEl.className = 'model-card-meta';
-    metaEl.textContent = opts.meta;
-    card.appendChild(metaEl);
-  }
-  const descEl = document.createElement('span');
-  descEl.className = 'model-card-desc';
-  descEl.textContent = opts.desc;
-  card.appendChild(descEl);
+
+  const left = document.createElement('span');
+  left.className = 'model-card-left';
+  const head = document.createElement('span');
+  head.className = 'model-card-head';
   if (opts.flag) {
     const flagEl = document.createElement('span');
     flagEl.className = 'model-card-flag';
     flagEl.textContent = opts.flag;
-    card.prepend(flagEl);
+    head.appendChild(flagEl);
   }
+  const nameEl = document.createElement('span');
+  nameEl.className = 'model-card-name';
+  nameEl.textContent = opts.name;
+  head.appendChild(nameEl);
+  left.appendChild(head);
+  if (opts.score != null) {
+    const scoreEl = document.createElement('span');
+    scoreEl.className = 'model-card-score';
+    scoreEl.textContent = 'SMART: ' + Math.round(Number(opts.score));
+    left.appendChild(scoreEl);
+  }
+  if (opts.sizeGb != null) {
+    const sizeEl = document.createElement('span');
+    sizeEl.className = 'model-card-size';
+    sizeEl.textContent = 'SIZE: ' + Number(opts.sizeGb).toFixed(1) + 'GB';
+    left.appendChild(sizeEl);
+  }
+  card.appendChild(left);
+
+  const descEl = document.createElement('span');
+  descEl.className = 'model-card-desc';
+  descEl.textContent = opts.desc;
+  card.appendChild(descEl);
+
   // Thin progress track, always rendered so card height never shifts; only
   // the downloading family's fill is visible.
   const track = document.createElement('span');
@@ -4023,7 +4033,8 @@ function createModelPicker(opts) {
             : 'No model from this family fits your hardware.');
       const card = makeModelCard({
         name: name, desc: desc, flag: family.flag,
-        meta: modelCardMeta(family.best_fit || {}),
+        score: (family.best_fit || {}).score,
+        sizeGb: (family.best_fit || {}).weights_gb,
         selected: !!family.selected, loaded: !!family.loaded, fits: !!family.fits,
         onPick: function () { api.choose(family.id); },
       });
@@ -4842,7 +4853,10 @@ lights and no network, until someone presses the power button on the box.</p>
 <h2>Large Language Model</h2>
 <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
 <div id="model-cards" class="model-cards"></div>
-<p class="model-legend"><strong>Size</strong>: the overall size of the model — how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. <strong>Score</strong>: an overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0) and Lemonseed picks the best-scoring model your hardware can run.</p>
+<div class="model-legend">
+<span class="model-legend-row"><strong>SMART:</strong> An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
+<span class="model-legend-row"><strong>SIZE:</strong> The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
+</div>
 </section>
 </div>
 <div class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat" tabindex="-1" hidden>
