@@ -3025,6 +3025,7 @@ def page_shell(snap: dict[str, Any], *, view: str = "chat") -> bytes:
 </main>
 <script>{PORTAL_FETCH_JS}</script>
 <script>{ACCOUNT_JS}</script>
+<script>{MODEL_PICKER_JS}</script>
 <script>
 let currentView = {json.dumps(view)};
 let chatBootstrapped = false;
@@ -3234,69 +3235,31 @@ window.addEventListener('popstate', () => {{
   setView(path === '/settings' ? 'settings' : 'chat', false);
 }});
 
-function makeLandingCard(name, desc, flag, selected, fits, onPick) {{
-  const card = document.createElement('button');
-  card.type = 'button';
-  card.className = 'model-card' + (selected ? ' selected' : '') + (fits ? '' : ' unfit');
-  const nameEl = document.createElement('span');
-  nameEl.className = 'model-card-name';
-  nameEl.textContent = name;
-  const descEl = document.createElement('span');
-  descEl.className = 'model-card-desc';
-  descEl.textContent = desc;
-  card.appendChild(nameEl);
-  card.appendChild(descEl);
-  if (flag) {{
-    const flagEl = document.createElement('span');
-    flagEl.className = 'model-card-flag';
-    flagEl.textContent = flag;
-    card.prepend(flagEl);
-  }}
-  if (fits) card.addEventListener('click', onPick);
-  return card;
-}}
-
-async function loadLandingPicker() {{
-  try {{
-    const res = await portalFetch('/_lemonseed/api/models');
-    if (!res.ok) return;
-    const data = await res.json();
-    const cards = document.getElementById('landing-cards');
-    if (!cards) return;
-    cards.innerHTML = '';
-    for (const family of data.families || []) {{
-      const best = family.best_fit || {{}};
-      const size = best.weights_gb != null ? Number(best.weights_gb).toFixed(1) + ' GB' : '';
-      const name = [family.maker, family.name, size ? '(' + size + ')' : ''].filter(Boolean).join(' ');
-      const desc = family.fits ? (family.description || '') : 'No model from this family fits your hardware.';
-      cards.appendChild(makeLandingCard(name, desc, family.flag, !!family.selected, !!family.fits, () => chooseLandingFamily(family.id)));
-    }}
-  }} catch (_err) {{}}
-}}
-
-async function chooseLandingFamily(family) {{
-  try {{
-    const res = await portalFetch('/_lemonseed/api/models', {{
-      method: 'POST',
-      headers: {{'Content-Type': 'application/json'}},
-      body: JSON.stringify({{family: family}}),
-    }});
-    if (!res.ok) {{
-      // Before M6.6 this returned in silence: a non-admin clicking a card got no
-      // answer at all. The reason is already written for the operator.
-      const status = document.getElementById('landing-status');
-      if (status) {{
-        status.textContent = await portalError(res, 'Could not select that model.');
-        status.className = 'status-line bad';
-        status.style.display = '';
-      }}
-      return;
-    }}
+// The picker itself is the shared MODEL_PICKER_JS component; only the mount
+// and the refusal wording belong to this page.
+const landingPicker = createModelPicker({{
+  cardsId: 'landing-cards',
+  onRefused: async function (res) {{
+    // Before M6.6 a non-admin clicking a card got no answer at all. The
+    // reason is already written for the operator.
+    const status = document.getElementById('landing-status');
+    if (!status) return;
+    status.textContent = res
+      ? await portalError(res, 'Could not select that model.')
+      : 'Could not reach the control plane.';
+    status.className = 'status-line bad';
+    status.style.display = '';
+  }},
+  onAccepted: function () {{
     // Download is starting — the next poll leaves awaiting-choice and shows progress.
     const picker = document.getElementById('landing-picker');
     if (picker) picker.hidden = true;
-  }} catch (_err) {{}}
-}}
+  }},
+}});
+
+async function loadLandingPicker() {{ await landingPicker.load(); }}
+
+async function chooseLandingFamily(family) {{ await landingPicker.choose(family); }}
 
 async function refreshStatus() {{
   try {{
@@ -3970,6 +3933,173 @@ def settings_rail() -> str:
 
 
 # Plain strings (not f-strings) on purpose: JS braces stay single.
+# The model-picker component is shared verbatim by two pages (the shell's
+# landing picker and the settings pane) so their cards cannot drift apart:
+# one card factory, one state machine. Per-page glue lives in each page's own
+# script block below — it only decides where the cards mount and what a
+# refusal says there.
+MODEL_PICKER_JS = r"""
+// Card second line: download/memory size + whatmodel.sh quality score.
+function modelCardMeta(best) {
+  const bits = [];
+  if (best && best.weights_gb != null) bits.push('SIZE: ' + Number(best.weights_gb).toFixed(1) + 'GB');
+  if (best && best.score != null) bits.push('SCORE: ' + Math.round(Number(best.score)));
+  return bits.join(' | ');
+}
+
+function makeModelCard(opts) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'model-card'
+    + (opts.selected ? ' selected' : '')
+    + (opts.loaded ? ' active' : '')
+    + (opts.fits ? '' : ' unfit');
+  const nameEl = document.createElement('span');
+  nameEl.className = 'model-card-name';
+  nameEl.textContent = opts.name;
+  card.appendChild(nameEl);
+  if (opts.meta) {
+    const metaEl = document.createElement('span');
+    metaEl.className = 'model-card-meta';
+    metaEl.textContent = opts.meta;
+    card.appendChild(metaEl);
+  }
+  const descEl = document.createElement('span');
+  descEl.className = 'model-card-desc';
+  descEl.textContent = opts.desc;
+  card.appendChild(descEl);
+  if (opts.flag) {
+    const flagEl = document.createElement('span');
+    flagEl.className = 'model-card-flag';
+    flagEl.textContent = opts.flag;
+    card.prepend(flagEl);
+  }
+  // Thin progress track, always rendered so card height never shifts; only
+  // the downloading family's fill is visible.
+  const track = document.createElement('span');
+  track.className = 'card-progress';
+  track.appendChild(document.createElement('span'));
+  card.appendChild(track);
+  if (opts.fits) card.addEventListener('click', opts.onPick);
+  return card;
+}
+
+// One picker instance per page mount. The state machine:
+//   pending     — click recorded, POST in flight (animated hairline; the
+//                 click never waits on the network to be visible)
+//   selected    — choice accepted by the control plane (solid accent border)
+//   downloading — chosen family's thin bar (download AND load percent)
+//   active      — lemond has the weights resident (accent background wash)
+function createModelPicker(opts) {
+  const api = {};
+  let pendingFamily = null;
+
+  function cardsEl() { return document.getElementById(opts.cardsId); }
+  function cardFor(familyId) {
+    const el = cardsEl();
+    if (!el || !familyId) return null;
+    const hit = [...el.children].find(function (c) { return c.dataset.family === familyId; });
+    return hit || null;
+  }
+
+  async function load() {
+    try {
+      const res = await portalFetch('/_lemonseed/api/models');
+      if (!res.ok) return;
+      render(await res.json());
+    } catch (_err) {}
+  }
+
+  function render(data) {
+    const el = cardsEl();
+    if (!el) return;
+    el.innerHTML = '';
+    for (const family of data.families || []) {
+      const name = [family.maker, family.name].filter(Boolean).join(' ');
+      const desc = family.fits
+        ? (family.description || '')
+        : (family.unavailable
+            ? 'Model catalog is temporarily unavailable — retrying.'
+            : 'No model from this family fits your hardware.');
+      const card = makeModelCard({
+        name: name, desc: desc, flag: family.flag,
+        meta: modelCardMeta(family.best_fit || {}),
+        selected: !!family.selected, loaded: !!family.loaded, fits: !!family.fits,
+        onPick: function () { api.choose(family.id); },
+      });
+      card.dataset.family = family.id;
+      el.appendChild(card);
+    }
+    applyStates(data.plan, data.download || {});
+  }
+
+  // Server truth reconciles local optimism at every render/poll — including
+  // clearing the optimistic hairline once the plan targets that family.
+  function applyStates(plan, download) {
+    const el = cardsEl();
+    if (!el) return;
+    for (const card of el.querySelectorAll('.model-card')) {
+      card.classList.remove('downloading');
+      const fill = card.querySelector('.card-progress > span');
+      if (fill) fill.style.width = '0%';
+    }
+    const sel = (plan || {}).selection || {};
+    const fam = String(sel.family || (plan || {}).family || '');
+    const chosen = cardFor(fam);
+    if (pendingFamily && chosen && pendingFamily === fam) {
+      chosen.classList.remove('pending');
+      pendingFamily = null;
+    }
+    if (pendingFamily) {
+      const p = cardFor(pendingFamily);
+      if (p) p.classList.add('pending');  // POST still in flight
+      else pendingFamily = null;          // re-render dropped the card
+    }
+    const running = download.state === 'preparing' && download.progress != null;
+    if (!running || !chosen) return;
+    chosen.classList.add('downloading');
+    const fill = chosen.querySelector('.card-progress > span');
+    if (fill) fill.style.width = Math.max(2, Math.min(100, Number(download.progress) || 0)) + '%';
+  }
+
+  async function choose(familyId) {
+    // Step 1 — intent, with zero network wait: the hairline moves now.
+    pendingFamily = familyId;
+    const el = cardsEl();
+    if (el) {
+      for (const card of el.querySelectorAll('.model-card')) {
+        card.classList.toggle('pending', card.dataset.family === familyId);
+      }
+    }
+    let res = null;
+    try {
+      res = await portalFetch('/_lemonseed/api/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ family: familyId }),
+      });
+    } catch (_err) {}
+    if (!res || !res.ok) {
+      pendingFamily = null;
+      if (el) for (const card of el.querySelectorAll('.model-card')) card.classList.remove('pending');
+      if (opts.onRefused) await opts.onRefused(res);
+      return;
+    }
+    // Step 2 — accepted. The next poll/render carries engine progress and,
+    // in time, the loaded state; the reload itself is cheap now that the
+    // hardware probe behind this endpoint is TTL-cached.
+    pendingFamily = null;
+    await load();
+    if (opts.onAccepted) opts.onAccepted();
+  }
+
+  api.load = load;
+  api.choose = choose;
+  api.applyStates = applyStates;
+  return api;
+}
+"""
+
 SETTINGS_JS = r"""
 // Rail switching. Every pane is already in the served HTML and only one is
 // unhidden, so the page reads with JS off and the smoke test can assert on
@@ -4793,6 +4923,7 @@ the first of them; the others appear here as they become installable.</p>
 <script>{UPDATE_JS}</script>
 <script>{HWPW_JS}</script>
 <script>{SETTINGS_JS}</script>
+<script>{MODEL_PICKER_JS}</script>
 <script>{MODULES_JS}</script>
 <script>
 async function refreshChat() {{
@@ -4821,75 +4952,26 @@ async function refreshChat() {{
 }}
 setInterval(refreshChat, 3000);
 
-function makeModelCard(name, desc, flag, selected, fits, onPick, meta) {{
-  const card = document.createElement('button');
-  card.type = 'button';
-  card.className = 'model-card' + (selected ? ' selected' : '') + (fits ? '' : ' unfit');
-  const nameEl = document.createElement('span');
-  nameEl.className = 'model-card-name';
-  nameEl.textContent = name;
-  card.appendChild(nameEl);
-  // Second line, small grey text: download/memory size and the whatmodel.sh
-  // quality score — so nobody has to know good from bad or old from new.
-  if (meta) {{
-    const metaEl = document.createElement('span');
-    metaEl.className = 'model-card-meta';
-    metaEl.textContent = meta;
-    card.appendChild(metaEl);
-  }}
-  const descEl = document.createElement('span');
-  descEl.className = 'model-card-desc';
-  descEl.textContent = desc;
-  card.appendChild(descEl);
-  if (flag) {{
-    const flagEl = document.createElement('span');
-    flagEl.className = 'model-card-flag';
-    flagEl.textContent = flag;
-    card.prepend(flagEl);
-  }}
-  if (fits) card.addEventListener('click', onPick);
-  return card;
-}}
+// The picker itself is the shared MODEL_PICKER_JS component; only the mount
+// and the refusal wording belong to this pane.
+const settingsPicker = createModelPicker({{
+  cardsId: 'model-cards',
+  onRefused: async function (res) {{
+    // An HTTP status is not a message. A non-admin, or a family that stopped
+    // fitting, both have a real reason sitting in the body already.
+    if (!res) {{ dialogMessage('Could not change the model', 'Could not reach the control plane.'); return; }}
+    const body = await res.json().catch(() => ({{}}));
+    dialogMessage('Could not change the model',
+      body.detail || 'The appliance refused (HTTP ' + res.status + ').');
+  }},
+}});
 
-async function loadModelPicker() {{
-  try {{
-    const modelsRes = await portalFetch('/_lemonseed/api/models');
-    if (!modelsRes.ok) return;
-    const data = await modelsRes.json();
-    const cards = document.getElementById('model-cards');
-    cards.innerHTML = '';
-    for (const family of data.families || []) {{
-      const best = family.best_fit || {{}};
-      // Second line carries size + quality score (whatmodel.sh); the title
-      // stays clean ("Google Gemma").
-      const bits = [];
-      if (best.weights_gb != null) bits.push('SIZE: ' + Number(best.weights_gb).toFixed(1) + 'GB');
-      if (best.score != null) bits.push('SCORE: ' + Math.round(Number(best.score)));
-      const meta = bits.join(' | ');
-      const name = [family.maker, family.name].filter(Boolean).join(' ');
-      const desc = family.fits
-        ? (family.description || '')
-        : (family.unavailable
-            ? 'Model catalog is temporarily unavailable — retrying.'
-            : 'No model from this family fits your hardware.');
-      const card = makeModelCard(name, desc, family.flag, !!family.selected, !!family.fits, () => chooseFamily(family.id), meta);
-      card.dataset.family = family.id;
-      // Thin progress track on every card (invisible until this family's
-      // model is the one downloading/loading).
-      const track = document.createElement('span');
-      track.className = 'card-progress';
-      track.appendChild(document.createElement('span'));
-      card.appendChild(track);
-      cards.appendChild(card);
-    }}
-    renderCardProgress(data.plan, data.download || {{}});
-  }} catch (_err) {{}}
-}}
+async function loadModelPicker() {{ await settingsPicker.load(); }}
 
-// Real pull progress (P5.2 feedback): a thin bar inside the affected family's
-// card that grows through download AND load (the chat-ready percent covers
-// both). The track is always present; only visibility and fill change. Polls
-// every 3 s while work is in flight, then stops.
+async function chooseFamily(family) {{ await settingsPicker.choose(family); }}
+
+// Real pull progress (P5.2 feedback): polls every 3 s while work is in flight,
+// then stops; the state rendering itself lives in the shared component.
 let _cardProgressPoll = null;
 function stopCardProgressPoll() {{
   if (_cardProgressPoll) {{ clearInterval(_cardProgressPoll); _cardProgressPoll = null; }}
@@ -4899,51 +4981,12 @@ async function pollCardProgress() {{
     const res = await portalFetch('/_lemonseed/api/models');
     if (!res.ok) return;
     const data = await res.json();
-    renderCardProgress(data.plan, data.download || {{}});
+    settingsPicker.applyStates(data.plan, data.download || {{}});
+    if ((data.download || {{}}).state !== 'preparing') stopCardProgressPoll();
   }} catch (_err) {{}}
 }}
-function renderCardProgress(plan, download) {{
-  const cards = document.getElementById('model-cards');
-  if (!cards) return;
-  for (const card of cards.querySelectorAll('.model-card')) {{
-    card.classList.remove('downloading');
-    const fill = card.querySelector('.card-progress > span');
-    if (fill) fill.style.width = '0%';
-  }}
-  const active = ['preparing'].includes(download.state) && download.progress != null;
-  if (!active) {{ stopCardProgressPoll(); return; }}
-  // Which card? The family of the plan's selection.
-  const sel = (plan || {{}}).selection || {{}};
-  const fam = String(sel.family || (plan || {{}}).family || '');
-  const target = [...cards.children].find(c => c.dataset.family === fam);
-  if (target) {{
-    target.classList.add('downloading');
-    const fill = target.querySelector('.card-progress > span');
-    if (fill) fill.style.width = Math.max(2, Math.min(100, Number(download.progress) || 0)) + '%';
-  }}
-  if (!_cardProgressPoll) {{
-    _cardProgressPoll = setInterval(pollCardProgress, 3000);
-  }}
-}}
-
-async function chooseFamily(family) {{
-  try {{
-    const res = await portalFetch('/_lemonseed/api/models', {{
-      method: 'POST',
-      headers: {{'Content-Type': 'application/json'}},
-      body: JSON.stringify({{family: family}}),
-    }});
-    if (!res.ok) {{
-      // An HTTP status is not a message. A non-admin, or a family that stopped
-      // fitting, both have a real reason sitting in the body already.
-      const body = await res.json().catch(() => ({{}}));
-      dialogMessage('Could not change the model',
-        body.detail || 'The appliance refused (HTTP ' + res.status + ').');
-      return;
-    }}
-    // Re-render to reflect the new selection; the status row shows progress.
-    loadModelPicker();
-  }} catch (_err) {{ dialogMessage('Could not change the model', 'Could not reach the control plane.'); }}
+if (!_cardProgressPoll) {{
+  _cardProgressPoll = setInterval(pollCardProgress, 3000);
 }}
 
 loadModelPicker();
@@ -6263,10 +6306,20 @@ class Handler(BaseHTTPRequestHandler):
             report = hardware.collect_hardware()
             hardware.persist_hardware(report)
             chat_state = chat_ready.chat_snapshot()
+            # The picker's third state: which family (if any) actually has its
+            # weights resident in lemond right now — distinct from the choice,
+            # which is recorded long before the engine gets around to loading.
+            loaded_model = (
+                str(chat_state.get("model_id") or "")
+                if chat_state.get("state") == "ready"
+                else ""
+            )
             self._json(
                 200,
                 {
-                    "families": catalog.families_view(report),
+                    "families": catalog.families_view(
+                        report, loaded_model=loaded_model or None
+                    ),
                     "plan": plan_model(report),
                     # Real pull progress (P5.2): the picker renders this as a
                     # live status row instead of the shell's Net bar.

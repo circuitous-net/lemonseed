@@ -490,8 +490,14 @@ def families_view(
     hardware: dict[str, Any],
     catalog: Optional[dict[str, Any]] = None,
     entries: Optional[list[dict[str, Any]]] = None,
+    loaded_model: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """Picker payload: one entry per family with its offered models for this box."""
+    """Picker payload: one entry per family with its offered models for this box.
+
+    ``loaded_model`` is the model id lemond currently has resident (None when
+    nothing is loaded): it drives the picker's third state — chosen *and*
+    actually live — separately from the persisted choice.
+    """
     cat = catalog if catalog is not None else load_catalog()
     choice = read_model_choice()
     offline = entries is None and discover_models() is None
@@ -504,6 +510,10 @@ def families_view(
             family, entries if entries is not None else discover_models() or []
         )
         best = models[0] if models else None
+        loaded = bool(loaded_model) and any(
+            m.get("name") == loaded_model or m.get("raw_id") == loaded_model
+            for m in models
+        )
         out.append(
             {
                 **family,
@@ -514,6 +524,7 @@ def families_view(
                 # cannot fit" — that phrasing sends users to re-pick. Say why.
                 "unavailable": bool(offline and not models),
                 "selected": str(choice.get("family") or "auto") == family_id,
+                "loaded": loaded,
             }
         )
     return out

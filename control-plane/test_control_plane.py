@@ -338,6 +338,20 @@ class ModelPickerTests(unittest.TestCase):
         self.assertTrue(by_id["gemma"]["unavailable"])
         self.assertFalse(by_id["gemma"]["fits"])
 
+    def test_families_view_flags_the_resident_model(self) -> None:
+        # The picker's third state: which family lemond actually has resident.
+        # "Loaded" is per-family and matches the raw lemond model id — it can
+        # name a different family than the persisted choice (e.g. right after
+        # a re-pick, before the engine caught up).
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("gemma")
+        families = catalog.families_view(hw, loaded_model="Qwen3.8-27B-GGUF")
+        by_id = {f["id"]: f for f in families}
+        self.assertTrue(by_id["qwen"]["loaded"])
+        self.assertFalse(by_id["gemma"]["loaded"], "chosen but not resident")
+        # Nothing resident → nothing flagged (the default payload).
+        self.assertFalse(any(f["loaded"] for f in catalog.families_view(hw)))
+
     def test_plan_honors_explicit_family_choice(self) -> None:
         hw = _cuda_hw(vram=48.0, ram=64.0)
         catalog.write_model_choice("qwen")
@@ -399,13 +413,16 @@ class ModelPickerTests(unittest.TestCase):
 
 class HardwareTests(unittest.TestCase):
     def setUp(self) -> None:
-        # The GPU cache is process-global; reset it so tests don't leak state.
+        # The GPU and hardware-report caches are process-global; reset them so
+        # tests don't leak state (and don't serve a previous test's probe).
         hardware._GPU_CACHE = []
         hardware._GPU_COLLECTED = False
+        hardware.invalidate_hardware_cache()
 
     def tearDown(self) -> None:
         hardware._GPU_CACHE = []
         hardware._GPU_COLLECTED = False
+        hardware.invalidate_hardware_cache()
 
     def test_max_gpu_vram_uses_largest_not_sum(self) -> None:
         report = {
@@ -485,11 +502,13 @@ class HardwareTests(unittest.TestCase):
         _cpu: mock.Mock,
         _mem: mock.Mock,
     ) -> None:
-        hardware.collect_hardware()
-        hardware.collect_hardware()
-        # External tools are expensive and boot-static: probe once, cache the rest.
-        # (A non-empty result is cached; an empty result is re-probed to handle
-        # the first-boot race where the GPU driver is not ready yet.)
+        # External tools are expensive and boot-static: probe once, cache the
+        # rest. (A non-empty result is cached; an empty result is re-probed to
+        # handle the first-boot race where the GPU driver is not ready yet.)
+        # max_age=0 bypasses the report-level TTL so this exercises what it
+        # tests — the GPU probe's own per-boot cache.
+        hardware.collect_hardware(max_age=0)
+        hardware.collect_hardware(max_age=0)
         self.assertEqual(smi.call_count, 1)
 
     @mock.patch("hardware._mem_total_gb", return_value=8.0)
@@ -505,8 +524,8 @@ class HardwareTests(unittest.TestCase):
     ) -> None:
         """An empty GPU result is NOT cached — the driver may not be ready at
         first boot. Subsequent calls re-probe until a GPU is found."""
-        hardware.collect_hardware()
-        hardware.collect_hardware()
+        hardware.collect_hardware(max_age=0)
+        hardware.collect_hardware(max_age=0)
         # Both calls probed (empty result is not cached).
         self.assertEqual(smi.call_count, 2)
 
@@ -521,8 +540,9 @@ class HardwareTests(unittest.TestCase):
         _cpu: mock.Mock,
         _mem: mock.Mock,
     ) -> None:
-        hardware.collect_hardware()
+        hardware.collect_hardware(max_age=0)
         self.assertEqual(smi.call_count, 1)
+        # refresh_gpus() re-probes by itself (startup retry path).
         hardware.refresh_gpus()
         self.assertEqual(smi.call_count, 2)
 
@@ -3859,6 +3879,29 @@ class SettingsControlPanelTests(unittest.TestCase):
                                ("power", stub.POWER_JS)):
             with self.subTest(script=name):
                 self.assertEqual(self.html.count(constant), 1)
+
+    def test_both_model_pickers_draw_from_one_shared_fragment(self) -> None:
+        """The landing picker and the settings pane are one component.
+
+        Two hand-copies had already drifted (size in the name line vs a meta
+        row, progress track on one page only); each page now embeds the same
+        MODEL_PICKER_JS verbatim and keeps only its mount glue.
+        """
+        self.assertEqual(self.html.count(stub.MODEL_PICKER_JS), 1)
+        shell = stub.page_shell({"version": "test"}, view="chat").decode()
+        self.assertEqual(shell.count(stub.MODEL_PICKER_JS), 1)
+        # The shared fragment is the whole state machine; neither page keeps
+        # its own card factory or click handler.
+        for marker in ("function makeModelCard", "function createModelPicker",
+                       "'pending'"):
+            self.assertIn(marker, stub.MODEL_PICKER_JS)
+        for page_name, page_html in (("settings", self.html), ("shell", shell)):
+            self.assertNotIn("model-card' + (selected", page_html,
+                             f"{page_name} still renders its own card class")
+        # The two-step selection's visual steps live in the theme.
+        for selector in (".model-card.pending", "@keyframes model-pending",
+                         ".model-card.active", "prefers-reduced-motion"):
+            self.assertIn(selector, THEME_CSS)
 
     def test_the_action_rows_are_styled_because_the_theme_says_so(self) -> None:
         """Bare <button>s in these rows painted browser grey; .btn is width:100%."""

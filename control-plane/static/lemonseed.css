@@ -344,6 +344,19 @@ input, select {
 .model-card.selected { border-color: var(--primary); background: rgba(187, 243, 81, 0.14); }
 .model-card.unfit { opacity: 0.55; cursor: not-allowed; }
 .model-card.unfit:hover { border-color: var(--line); }
+/* Step 1 of a pick (two-step selection): the click is recorded instantly as an
+ * animated hairline — the solid "accepted" border only arrives once the
+ * control plane has answered, and the accent fill when lemond has loaded. */
+.model-card.pending { animation: model-pending 1.4s ease-in-out infinite; }
+@keyframes model-pending {
+  0%, 100% { border-color: var(--line); }
+  50% { border-color: var(--primary); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-card.pending { animation: none; border-color: var(--primary); }
+}
+/* Step 3: the engine has this family's weights resident — chosen *and* live. */
+.model-card.active { background: rgba(187, 243, 81, 0.30); }
 /* Thin download/load progress inside the card (P5.2 feedback): same look as
  * the app-bar NET bar. The track is always rendered so card height never
  * changes when a fill appears; only the downloading card's fill is visible. */
