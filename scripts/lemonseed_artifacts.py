@@ -34,7 +34,7 @@ ROLLBACK_HORIZON_DAYS = 30
 # a ~3 GB root.squashfs cannot be distributed from there. One REST listing per
 # check; the assets themselves ride the CDN (D26).
 RELEASES_API_DEFAULT = (
-    "https://api.github.com/repos/mattcorddry/lemonseed/releases?per_page=10"
+    "https://api.github.com/repos/circuitous-net/lemonseed/releases?per_page=10"
 )
 # The channel is *only* GitHub's prerelease flag (D-C1): the signed manifest
 # describes the payload, never the audience, so a beta→stable flip is a GitHub
@@ -44,7 +44,7 @@ CHANNELS = ("stable", "beta")
 # DB-free root jobs — the systemd timers — read it through the wrapper).
 CHANNEL_FILE = Path("/var/lib/lemonseed/channel")
 # Distinctive, as GitHub asks; never a token (D26).
-USER_AGENT = "lemonseed-updater/0.1 (+https://github.com/mattcorddry/lemonseed)"
+USER_AGENT = "lemonseed-updater/0.1 (+https://github.com/circuitous-net/lemonseed)"
 
 
 class ArtifactError(Exception):

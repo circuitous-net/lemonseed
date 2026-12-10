@@ -218,7 +218,7 @@ same is true of the installer.
 
 ### Proposal
 
-- **Discovery (D5).** `GET /api.github.com/repos/mattcorddry/lemonseed/releases?per_page=10`
+- **Discovery (D5).** `GET /api.github.com/repos/circuitous-net/lemonseed/releases?per_page=10`
   (D-repo; the owner may change later, so the constant stays one line per file) with a
   distinctive User-Agent. **stable** = newest non-draft, non-prerelease release;
   **beta** = newest non-draft release, prereleases included. Publishing an RC as a
@@ -290,7 +290,7 @@ consumed production-strict on both test boxes, then flipped to stable and re-tes
 There is no CI and no publishing path beyond the SCP script. GitHub releases hang off
 git tags; asset uploads go to the release's `upload_url` as raw bodies; a mid-upload
 `502` leaves an empty asset in `state: starter` (safe to delete) and re-uploading a
-duplicate filename returns `422`. The repo is private today (`mattcorddry/lemonseed`);
+duplicate filename returns `422`. The repo was private at the time (`mattcorddry/lemonseed`; since moved to the circuitous-net organization);
 the download path cannot be exercised unauthenticated until it flips (D9).
 
 ### Proposal
@@ -635,7 +635,7 @@ mid-build:
 
 ## Open questions
 
-1. ~~Repo coordinates~~ — **answered:** `https://github.com/mattcorddry/lemonseed`; may
+1. ~~Repo coordinates~~ — **answered:** `https://github.com/circuitous-net/lemonseed`; may
    move to a new owner later, so the base URL stays one constant per file.
 2. ~~Key escrow~~ — **answered privately:** the signing key is escrowed; where and
    how is deliberately not documented in the public repo — `SIGNING.md` records only

@@ -13,7 +13,7 @@ The Lemonseed install process is simple; create a USB stick which starts the Lem
 
 The Lemonseed installer is approximately 1.2GB in size; you will need a USB stick of at least 2GB capacity.
 
-1. Download the Lemonseed installer image `lemonseed-installer.iso` from the [Releases](https://github.com/mattcorddry/lemonseed/releases) page.  
+1. Download the Lemonseed installer image `lemonseed-installer.iso` from the [Releases](https://github.com/circuitous-net/lemonseed/releases) page.  
 2. Install an app that can write ISO images to USB sticks. We recommend [Balena Etcher](https://etcher.balena.io/).  
 3. Use Etcher or other application to write the downloaded `lemonseed-installer.iso` to the USB stick. Note: you cannot simply copy the `lemonseed-installer.iso` file to the USB stick – you must use an imaging application.
 

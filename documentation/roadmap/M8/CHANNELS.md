@@ -39,7 +39,7 @@ directory", which cannot be a different artifact set per audience.
 ## 2. Discovery (D5)
 
 - **One REST call.** `GET <RELEASES_API_DEFAULT>` where the constant is
-  `https://api.github.com/repos/mattcorddry/lemonseed/releases?per_page=10`
+  `https://api.github.com/repos/circuitous-net/lemonseed/releases?per_page=10`
   (`per_page=10` matches the retention decision — we keep the newest 10 releases). A
   distinctive User-Agent (`lemonseed-updater/<version>`); no token anywhere in the
   image (D26: the budget is per-IP, not per-repo, and assets ride the CDN).
@@ -51,7 +51,7 @@ directory", which cannot be a different artifact set per audience.
   only prereleases published reports `latest=<running>`).
 - **The release → base mapping is the whole integration point.** Every asset of a
   release shares the prefix
-  `https://github.com/mattcorddry/lemonseed/releases/download/<tag>/`, so discovery
+  `https://github.com/circuitous-net/lemonseed/releases/download/<tag>/`, so discovery
   returns exactly what `fetch_manifest`/`acquire_artifacts` already consume: a **base
   URL**. The sharded-payload machinery from P2 works against GitHub unmodified —
   parts, `manifest.json` and `manifest.json.sig` are plain assets off that prefix.
@@ -143,7 +143,7 @@ Write paths, one direction each:
 ## 7. De-hardcode (D8, D23)
 
 - `IMAGE_BASE_DEFAULT` **leaves both files**. The new constant,
-  `RELEASES_API_DEFAULT = "https://api.github.com/repos/mattcorddry/lemonseed/releases?per_page=10"`,
+  `RELEASES_API_DEFAULT = "https://api.github.com/repos/circuitous-net/lemonseed/releases?per_page=10"`,
   appears in `scripts/lemonseed_artifacts.py` and the vendored `installer/install.py`
   under the existing "must agree" rule — and a unit test pins the agreement this time
   (the comment alone let it drift once already). The old `dev-server` origin
@@ -245,7 +245,7 @@ it; `make build-production` with a clean tree precedes it).
 2. Channel store → **through the CP settings table** (`cp_meta`) with the minimum
    abstraction: a thin `get_setting`/`set_setting` wrapper; the file on `/var` is
    its materialization for DB-free root jobs (D-C4).
-3. Repo constant `mattcorddry/lemonseed` — **confirmed**.
+3. Repo constant `mattcorddry/lemonseed` — **confirmed** at the time; re-pointed to `circuitous-net/lemonseed` when releases moved to the organization (2026-12-10).
 4. The flip is a **`gh release edit`** documented in P4's `RELEASE.md`; no script
    (D-C1) — CI wiring stays in P4.
 5. Stable with only prereleases published = **up to date**, same as candidates no

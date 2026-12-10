@@ -90,7 +90,7 @@ are not supported or recommended.
 4. **Clone the repository and run the gates.**
 
    ```bash
-   git clone git@github.com:mattcorddry/lemonseed.git && cd lemonseed
+   git clone git@github.com:circuitous-net/lemonseed.git && cd lemonseed
    make test    # Tier A: update, repart, control-plane — no root, no GPU
    make lint    # exercises the nixpkgs registry configured in step 3
    ```
@@ -291,7 +291,7 @@ and a box on the stable channel tests the promoted release and keeps it.
 
    ```bash
    rm -rf /tmp/verify && mkdir -p /tmp/verify
-   gh release download "v<version>" --repo mattcorddry/lemonseed \
+   gh release download "v<version>" --repo circuitous-net/lemonseed \
      --dir /tmp/verify \
      --pattern "manifest.json" --pattern "manifest.json.sig" \
      --pattern "payload-*.part" --pattern "*.iso"
@@ -357,7 +357,7 @@ an old release past retention):
    release only moves boxes back to the next-older candidate, never removes
    what they already installed.
 2. Delete it: `gh release delete "v<version>" --yes` (add
-   `--repo mattcorddry/lemonseed` when not run from a clone). The tag
+   `--repo circuitous-net/lemonseed` when not run from a clone). The tag
    reference remains in git — that is fine; the next release must use a
    *new* version regardless, because a published version's bytes are
    immutable.
