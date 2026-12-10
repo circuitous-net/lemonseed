@@ -224,7 +224,19 @@ nix-gc:
 	"$(ROOT)/scripts/nix-gc.sh"
 
 clean:
-	rm -rf "$(ROOT)/out"
+	@# Build scratch goes; signed release sets and hand-written notes stay.
+	@# A staged set with manifest.json.sig went through a signing ceremony —
+	@# regenerating it means re-running the whole build + sign flow, so clean
+	@# must never take one with it. Everything else in out/ is reclaimable.
+	@if [ -d "$(ROOT)/out" ]; then \
+	  find "$(ROOT)/out" -mindepth 1 -maxdepth 1 \
+	    ! -name 'release-*' ! -name '*.notes.md*' -exec rm -rf {} + ; \
+	  for d in "$(ROOT)/out"/release-*; do \
+	    if [ -d "$$d" ] && [ ! -f "$$d/manifest.json.sig" ]; then \
+	      rm -rf "$$d"; \
+	    fi; \
+	  done; \
+	fi
 	"$(ROOT)/scripts/nix-gc.sh"
 
 keys:
