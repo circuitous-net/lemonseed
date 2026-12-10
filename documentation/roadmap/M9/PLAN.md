@@ -529,6 +529,26 @@ point.
 > deferred to BM-2; the Nix-built CUDA/Vulkan binaries ship unchanged until
 > then, and `QEMU_MEM` note: GPU e2e variants run with `QEMU_MEM=8192` under
 > memory-cgroup-limited environments.
+>
+> **As built (M9 P5.3 — BM-2 rounds 1–3, 2026-12-09):** all six playbook items
+> have recorded outcomes in [`BM2-PLAYBOOK.md`](BM2-PLAYBOOK.md) §9. Open
+> question #6: with `no_fetch_executables = true` container installs ARE
+> blocked ("Automatic backend install is disabled"), so the appliance ships
+> `false`. Container load/unload/no-orphans is proven at engine level (direct
+> lemond loads with the control plane stopped); driving containers from the
+> portal is deferred to the AI Engine panel backlog item — direct loads race
+> the model manager by design, and native backends cannot be uninstalled at
+> runtime (read-only SquashFS), so **native-pin retirement is a build-time
+> decision**, informed but not forced by the benchmark: halobox vs native
+> Vulkan on Strix Halo shows decode-t/s parity with a prompt-processing win
+> for halobox (+30–35%) at +1.8 GB memory, keeping native Vulkan as the M9
+> default. The HRX (llamacpp-hrx) delivery chain needed two appliance fixes:
+> lemond's unit PATH gained `gnutar`+`gzip`, and `/lib64/ld-linux-x86-64.so.2`
+> is now baked into the SquashFS (`lemonseed.fhsLib64Links`) with
+> `LD_LIBRARY_PATH` → the nix-ld library farm on lemond's unit — manylinux
+> self-fetched runtimes cannot exec without them, and a read-only root can
+> never gain `/lib64` at runtime. HRX models remain unoffered (family filters
+> pin `recipe: llamacpp`) until the engine-panel decision lands.
 
 ---
 

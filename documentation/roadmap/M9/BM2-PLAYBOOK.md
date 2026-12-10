@@ -17,8 +17,12 @@ this box can answer is marked **[BM-2]** below. Estimated total time: 45–60 mi
 
 ## 1. Install the build
 
-Release set: `out/release-20261207.1/` (version **20261207.1**, signed with
-the file/test key, self-verified — manifest sig and installer asset both OK).
+Release set: `out/release-20261209.08/` (version **20261209.08**, signed with
+the file/test key, self-verified — manifest sig and installer asset both OK;
+GPU-passthrough e2e on this tree passed both variants 2026-12-08,
+weights resident amd 7059 MiB / nvidia 4360 MiB; adds lemond unit tar+gzip
+for HRX runtime extraction, `programs.nix-ld` + libstdc++ so self-fetched
+manylinux runtimes actually exec, and python3 on the root PATH).
 
 **Upgrade in place (recommended).** P5.2/P5.3 touch no provisioning or disk
 layout; the A/B update delivers everything (including lemond's new docker
@@ -26,10 +30,10 @@ group) on switch, and it exercises the real updater path:
 
 ```bash
 # From the dev box, serve the release set where the appliance can reach it:
-cd ~/src/lemonseed/out/release-20261207.1 && python3 -m http.server 8099
+cd ~/src/lemonseed/out/release-20261209.08 && python3 -m http.server 8099
 
 # On the Strix box (root shell), point the updater at it and update — either
-# through the portal (Updates → install version 20261207.1) or:
+# through the portal (Updates → install version 20261209.08) or:
 curl -sS http://<dev-box>:8099/manifest.json | head   # sanity: reachable
 ```
 
@@ -179,6 +183,36 @@ curl -sS -H "Authorization: Bearer $KEY" http://127.0.0.1:13305/v1/system-info |
   they close open question #6 and set the native-retirement call.
 - If anything fails: `journalctl -u lemond --since today` + the exact curl +
   output are enough for me to reproduce.
+
+## 9. First-round results (2026-12-08, release 20261208.16)
+
+| # | Item | Outcome |
+|---|------|---------|
+| 1 | Engine e2e on 2026.47.1 | **Pass.** Chat served; §3 note: `amd-smi`/`rocm-smi` do not exist on this box — residency cross-check must read sysfs (`mem_info_vram_used` + `mem_info_gtt_used`, summed). |
+| 2 | Runtime-discovery catalog | **Pass.** Five families, sizes from lemond's live listing; halobox + nathanw offered as `format=container`, `state=installable`. |
+| 3 | Open question #6 (`no_fetch_executables` vs container pulls) | **Already answered in round 1: with `true`, installs ARE blocked** ("Automatic backend install is disabled") — which is why the appliance ships the flag as `false`. This round's install test ran on .16, where the flag IS `false` (lemond.nix sets it and boot-time jq re-asserts it), so it re-proves only the shipped configuration: container installs work, POST `/v1/install` blocks until the pull finishes, backend flips to `state=installed`. |
+| 4 | Container load/unload, no orphans | **Partially proven — procedure needs a rework.** Direct `lemond` loads race the appliance's model manager: lemond's single `standard/llm` slot auto-evicts the resident model (container spawned at :15, evicted again 4 s later by the control plane's reconcile of its own plan), so `docker ps` looks empty and `lemonade status` flips back to the CP-chosen model. The container DID spawn and serve chat when nothing competed with it (slow first token = cold 31B load). See "Round-2 procedure" below. |
+| 5 | Native-pin retirement data | **Collected, decision pending #4 closure.** Native bins on disk: `llamacpp-cpu`, `llamacpp-cuda`, `llamacpp-vulkan`, `llamacpp-vulkan-cli`. Backend states: cpu installed, cuda unsupported, metal unsupported, rock installable, system unsupported, vulkan installed. **Benchmark (2026-12-09, Gemma-4-12B @16k ctx, 3 runs, `~/tmp/lemonade-bench.dec-9.txt`): halobox vs native Vulkan — decode tps a wash (28.2/28.5 vs 27.9/27.7), prompt processing +30–35% for halobox (pp 171.7/249.0 vs 127.5/191.1), mem peak 12.8 vs 11.0 GB.** So halobox wins prefill-bound workloads; native Vulkan remains a sound default for steady-state chat. |
+| 6 | MTP / HRX VRAM re-check | **Blocked twice on appliance defects, then PASSED E2E (2026-12-09, release 20261209.04→08 chain).** Round 1: extract failed with exit 127 — lemond's unit PATH had no archiver (fixed: `gnutar`+`gzip`). Round 2 (.01): the manylinux `llama-server` fails to exec — no `/lib64` interpreter guarantee and no `libstdc++.so.6` on a bare NixOS (`ldd`: "not found"; bash: "cannot execute: required file not found"). Round 3 (.04): still failing — a bare NixOS has no `/lib64` **and cannot gain one at runtime (read-only SquashFS)**; nix-ld alone was insufficient. Round 4 fix verified in the test VM, then BM-confirmed on 20261209.08: `/lib64/ld-linux-x86-64.so.2` → glibc loader is **baked into the squashfs** (`lemonseed.fhsLib64Links` → `build-root-squashfs.nix`), and lemond's unit exports `LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib` so self-fetched runtimes resolve libstdc++/zlib. MiniCPM5-1B-HRX loads, `llamacpp-hrx` is the selected engine, chat works end to end. Note: no HRX model is currently *offered* — every family filter pins `recipe: llamacpp`, so HRX stays opt-in (direct lemond API) until the engine-panel/HRX-offering decision lands. |
+
+### Round-2 procedure for #4/#5 (container backends through the supported surface)
+
+The direct-`lemonade load` route can never pass while the control plane is
+up: it owns model selection and will evict anything that is not its plan.
+And **native backends cannot be uninstalled at runtime** — they are Nix-built
+bins baked into the read-only SquashFS (a runtime uninstall silently no-ops,
+observed on this box) — so "retire Vulkan on the box first" is not available;
+retirement is a build-time decision. Remaining options:
+
+1. **Make the CP's backend policy prefer a container engine over native
+   Vulkan where hardware says so** (Strix Halo detection) — then the portal
+   picker drives halobox loads itself with no image change.
+2. Or rebuild a test image without the native Vulkan bins, so lemond reports
+   Vulkan unsupported/absent and `select_backend` falls through to the
+   installed container engine.
+3. Or, for engine-level isolation only: keep the control plane stopped while
+   driving manual loads — then bring it back and confirm the reconcile
+   reclaims the slot cleanly (that behavior is by design, not a bug).
 
 ## Rollback
 
