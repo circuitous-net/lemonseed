@@ -269,6 +269,8 @@ def download_file(
     pct_lo: int,
     pct_hi: int,
     label: str,
+    offset_bytes: int = 0,
+    total_bytes: int | None = None,
 ) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     hasher = hashlib.sha256()
@@ -287,10 +289,22 @@ def download_file(
                     if total:
                         frac = min(got / total, 1.0)
                         pct = int(pct_lo + (pct_hi - pct_lo) * frac)
+                        if total_bytes:
+                            # BM-3 feedback: report progress against the whole
+                            # release (all payload parts), not per file — a
+                            # per-file counter resets at each part boundary
+                            # and reads as lost progress.
+                            message = (
+                                f"Downloading {label}: "
+                                f"{(offset_bytes + got) // (1024 * 1024):,} of "
+                                f"{total_bytes // (1024 * 1024):,} MiB"
+                            )
+                        else:
+                            message = f"Downloading {label} ({got // (1024 * 1024)} MiB)"
                         _progress(
                             progress,
                             phase="download",
-                            message=f"Downloading {label} ({got // (1024 * 1024)} MiB)",
+                            message=message,
                             progress=pct,
                         )
                 out.flush()
@@ -701,7 +715,17 @@ def assemble_payload(
                 dest = parts_dir / name
                 # A verified part already in the cache is a checkpoint: skip it.
                 if not (dest.is_file() and dest.stat().st_size == length and sha256_file(dest) == sha):
-                    download_file(base_url + name, dest, sha, progress, lo, hi, name)
+                    download_file(
+                        base_url + name,
+                        dest,
+                        sha,
+                        progress,
+                        lo,
+                        hi,
+                        name,
+                        offset_bytes=done,
+                        total_bytes=total_chunk_bytes,
+                    )
                 if dest.stat().st_size != length:
                     raise ArtifactError(
                         f"payload part {name}: got {dest.stat().st_size} bytes, expected {length}"
