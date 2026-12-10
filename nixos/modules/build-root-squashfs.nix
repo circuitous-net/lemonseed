@@ -6,6 +6,7 @@
   toplevel,
   version,
   usrBinLinks ? { },
+  lib64Links ? { },
   comp ? "zstd -Xcompression-level 10",
 }:
 
@@ -21,6 +22,7 @@ stdenv.mkDerivation {
 
     mkdir -p root/{dev,proc,sys,run,tmp,var,etc,boot,home,root,mnt,nix/store,usr/bin,bin,sbin}
     chmod 1777 root/tmp
+    ${lib.optionalString (lib64Links != { }) "mkdir -p root/lib64"}
 
     while IFS= read -r path; do
       cp -a "$path" "root$path"
@@ -41,6 +43,15 @@ stdenv.mkDerivation {
           "bash"
         ]) ''ln -s ${lib.escapeShellArg path} "root/bin/${name}"''}
       '') usrBinLinks
+    )}
+
+    # /lib64 compat for self-fetched manylinux runtimes: their ELF interpreter
+    # is hardcoded to /lib64/ld-linux-*.so.2, which cannot be created at
+    # runtime on the read-only root (lemond's HRX backend, 2026-12-09).
+    ${lib.concatStrings (
+      lib.mapAttrsToList (name: path: ''
+        ln -s ${lib.escapeShellArg path} "root/lib64/${name}"
+      '') lib64Links
     )}
 
     # shellcheck disable=SC2086

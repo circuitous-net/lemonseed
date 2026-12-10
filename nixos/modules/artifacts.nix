@@ -22,6 +22,7 @@ in
   system.build.applianceRootSquashfs = pkgs.callPackage ./build-root-squashfs.nix {
     inherit toplevel version;
     usrBinLinks = config.lemonseed.fhsBinLinks;
+    lib64Links = config.lemonseed.fhsLib64Links;
   };
 
   system.build.applianceKernel = pkgs.runCommand "vmlinuz-${version}" { } ''

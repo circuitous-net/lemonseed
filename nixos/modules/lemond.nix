@@ -348,7 +348,26 @@ in
       # lemond probes PCI (lspci) and CPU (lscpu) for /v1/system-info.
       pkgs.pciutils
       pkgs.util-linux
+      # Root-shell playbooks (BM validation, the operator runbook) use
+      # python3 one-liners over lemond's JSON; a bare NixOS root PATH has
+      # no interpreter (observed on the Strix box, 2026-12-09).
+      pkgs.python3
     ];
+
+    # lemond self-fetches native runtime binaries at first load of some
+    # recipes (llamacpp-hrx). Those are manylinux ELF builds: they need
+    # /lib64/ld-linux-x86-64.so.2 to exist and libstdc++ to be resolvable,
+    # neither of which a bare NixOS provides — without nix-ld the extracted
+    # binary fails with "cannot execute: required file not found" (observed
+    # on the Strix box, 2026-12-09). The nix-ld loader has its library set
+    # baked in at build time, so lemond's process environment stays clean.
+    programs.nix-ld = {
+      enable = true;
+      libraries = [
+        pkgs.stdenv.cc.cc.lib
+        pkgs.zlib
+      ];
+    };
 
     # Create parents early so ProtectSystem/WorkingDirectory do not race an
     # empty @var mount. Ownership is finalized by ExecStartPre.
@@ -406,8 +425,13 @@ in
       # The docker CLI is how engine discovery sees Docker (P5.3): without it
       # every container backend reports "podman is not on PATH" and none is
       # offered, even with the socket wired up.
+      # gnutar + gzip: lemond extracts runtime-installed native backends
+      # itself (llamacpp-hrx does at first load); exit 127 "Could not list
+      # tarball contents" without the archiver, and tar execs gzip for .gz.
       path = [
         pkgs.coreutils
+        pkgs.gnutar
+        pkgs.gzip
         pkgs.pciutils
         pkgs.util-linux
       ] ++ lib.optionals cfg.containerEngine.docker [ pkgs.docker ];
@@ -434,6 +458,11 @@ in
           "XDG_CACHE_HOME=${cacheDir}"
           # PrivateTmp isolates /tmp and /var/tmp; keep scratch on @var instead.
           "TMPDIR=${tmpDir}"
+          # Self-fetched manylinux runtimes (llamacpp-hrx) resolve system
+          # libs (libstdc++…) from the nix-ld farm this module enables;
+          # they inherit this env through lemond's native spawns. Container
+          # engines are unaffected (their docker argv carries its own env).
+          "LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib"
         ] ++ lib.optionals cfg.containerEngine.docker [
           # Deterministic engine discovery: the module docker daemon's socket,
           # already gated on this host by containerEngine.docker.
