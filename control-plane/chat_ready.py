@@ -224,6 +224,29 @@ def chat_snapshot() -> dict[str, Any]:
         }
         write_chat_ready(state)
         ensure_chat_worker()
+    if (
+        state.get("state") == "preparing"
+        and isinstance(model_id, str)
+        and model_id
+        and _model_is_loaded(model_id)
+    ):
+        # Inverse reconciliation (BM-3 feedback): lemond has the requested
+        # weights resident but the worker's progress file still says
+        # preparing — the load-only switch path parks at a static 75% with
+        # nothing writing again until verify completes, so every client sits
+        # on a frozen bar. When lemond itself reports loaded, that IS the
+        # completion signal: override to ready/100 and persist it.
+        label = state.get("display_name") or model_id
+        state = {
+            **state,
+            "state": "ready",
+            "progress": 100,
+            "message": f"{label} is loaded for local chat.",
+            "workflow": "Ready",
+            "task": "Ready",
+            "error": None,
+        }
+        write_chat_ready(state)
     # Ensure structured progress fields for the shell bubble.
     if "workflow" not in state:
         state["workflow"] = _workflow_for_state(str(state.get("state") or "idle"))

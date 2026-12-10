@@ -4988,6 +4988,12 @@ async function pollCardProgress() {{
 if (!_cardProgressPoll) {{
   _cardProgressPoll = setInterval(pollCardProgress, 3000);
 }}
+// A backgrounded tab (iPad Safari freezes them hard) sleeps through the
+// ready transition and wakes showing a stale bar; poll immediately on
+// return instead of waiting out the interval.
+document.addEventListener('visibilitychange', () => {{
+  if (!document.hidden) pollCardProgress();
+}});
 
 loadModelPicker();
 </script>

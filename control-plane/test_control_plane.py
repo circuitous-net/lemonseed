@@ -730,6 +730,45 @@ class ChatReadyTests(unittest.TestCase):
         self.assertEqual(len(loads), 2, http_calls)   # initial load + repair reload
         self.assertEqual(len(unloads), 1, http_calls)  # evict before the repair reload
 
+    def test_snapshot_overrides_stale_preparing_when_lemond_loaded(self) -> None:
+        """The frozen-bar fix: lemond has the weights resident but the worker's
+        progress file still says preparing (the load-only switch path parks at
+        a static 75% with nothing writing again until verify completes), so
+        every client sat on a bar that never finished. When lemond itself
+        reports the model loaded, that is the completion signal: the snapshot
+        overrides to ready/100 and persists it.
+        """
+        chat_ready.write_chat_ready({
+            "state": "preparing",
+            "progress": 75,
+            "message": "Loading Muse-Glimmer-30B onto the GPU…",
+            "model_id": "Muse-Glimmer-30B-GGUF",
+            "display_name": "Muse Glimmer 30B",
+        })
+        loaded = mock.patch.object(chat_ready, "_model_is_loaded", return_value=True)
+        with loaded:
+            snap = chat_ready.chat_snapshot()
+        self.assertEqual(snap["state"], "ready")
+        self.assertEqual(snap["progress"], 100)
+        # Persisted, so the next poller (even a freshly woken background tab
+        # that never saw the transition) reads ready too.
+        self.assertEqual(chat_ready.read_chat_ready()["state"], "ready")
+
+    def test_snapshot_keeps_preparing_while_lemond_has_not_loaded(self) -> None:
+        """During a pull/load of the requested model — or while a different
+        one is still resident — no override: the preparing state stands."""
+        chat_ready.write_chat_ready({
+            "state": "preparing",
+            "progress": 75,
+            "message": "Loading Muse-Glimmer-30B onto the GPU…",
+            "model_id": "Muse-Glimmer-30B-GGUF",
+        })
+        not_loaded = mock.patch.object(chat_ready, "_model_is_loaded", return_value=False)
+        with not_loaded:
+            snap = chat_ready.chat_snapshot()
+        self.assertEqual(snap["state"], "preparing")
+        self.assertEqual(snap["progress"], 75)
+
     @mock.patch.object(chat_ready, "_record_load_failure")
     def test_persistent_cpu_fallback_escalates(self, failures: mock.Mock) -> None:
         """After the retry cap the user sees an error, not a 20× slowdown."""
