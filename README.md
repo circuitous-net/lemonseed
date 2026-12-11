@@ -94,4 +94,8 @@ the PC cannot be booted from other media): see [Security](./documentation/Securi
 
 ## Contributing
 
-We welcome contributions to this project! Please review [the documentation](./documentation/README.md) to learn more about how Lemonseed is built, and [our backlog](./documentation/roadmap/BACKLOG.md) for the work ahead of us.
+We welcome contributions to this project! See [CONTRIBUTING](./CONTRIBUTING.md)
+for how to report bugs, propose features, and submit code (and how to report
+security issues privately). You can also review [the documentation](./documentation/README.md)
+to learn more about how Lemonseed is built, and [our backlog](./documentation/roadmap/BACKLOG.md)
+for the work ahead of us.
