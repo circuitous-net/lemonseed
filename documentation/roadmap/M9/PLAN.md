@@ -716,6 +716,8 @@ checkpoint is BM-4.)*
    once nix-amd-ai carries it; if nix-amd-ai lags, vendor the upstream source
    build in-tree (the open question in DESIGN §12.8). The upgrade never
    re-pins the native llama.cpp builds (D43's legacy-test-point stance).
-6. **Does `no_fetch_executables = true` block container image pulls?** Must be
-   tested explicitly in P5.1 — the flag's semantics are load-bearing for the
-   appliance's no-downloads-on-the-boot-path invariant.
+6. ~~Does `no_fetch_executables = true` block container image pulls?~~ —
+   **answered (BM-2 rounds 1–3):** yes, with `true` lemond refuses backend
+   installs outright ("Automatic backend install is disabled"), which is why
+   the appliance ships the flag as `false`; container installs then work and
+   were proven end to end on Strix Halo. See `BM2-PLAYBOOK.md` §9.
