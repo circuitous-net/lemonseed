@@ -44,7 +44,7 @@ Lemonseed runs on an ordinary Intel or AMD PC with a capable GPU. Lemonseed does
 | Memory | 8GB | 16GB DDR4+ | Supported |
 | Storage | 128GB SSD | 256GB+ NVMe SSD | Supported |
 | GPU | NVIDIA GTX1660 6GB | NVIDIA RTX3080+ 16GB | Supported |
-|     | AMD Radeon RX 6000 8GB | AMD Radeon RX 7000+ 16-32GB | Untested |
+|     | AMD Radeon RX 6000 8GB | AMD Radeon RX 7000+ 16-32GB | Supported |
 |     | Intel Iris Xe | Intel B60+ | Unsupported |
 |     | ARM Neon      |            | Unsupported |
 
