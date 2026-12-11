@@ -1,0 +1,49 @@
+name: Feature request
+description: Propose new functionality for the Lemonseed appliance.
+labels: [type/feature]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for proposing a feature. Please search existing issues first —
+        this repository may already track the idea (open or closed).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What does a Lemonseed household want that they cannot do today? Concrete user stories beat abstract capabilities.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: How would this work, at the level you can reason about? Name any affected components (control plane, gateway/nginx, OWUI, LiteLLM, lemond, data plane, module framework).
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the product does this touch most? (Refined during triage.)
+      options:
+        - models-chat (models, chat UX, LiteLLM, lemond)
+        - owui (Open WebUI integration & guards)
+        - accounts-data (accounts, authn/authz, data lifecycle)
+        - portal-ux (portal UI, status, settings pages)
+        - modules-infra (module framework, catalog, infra services)
+        - hardware-installer (hardware support, installer, update/rollback)
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches you rejected, and why — including "do nothing".
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope notes
+      options:
+        - label: This should be a module (not core platform work)
+        - label: This has hardware dependencies or needs bare-metal validation

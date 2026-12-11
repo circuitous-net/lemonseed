@@ -1,0 +1,57 @@
+name: Bug report
+description: Something on the appliance is broken or behaves unexpectedly.
+labels: [type/bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. If the portal surfaced an error,
+        include the exact text — "why" panels and status lines often name the
+        failing component directly.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+      description: The unexpected behavior, including any error text verbatim.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in to the portal
+        2. Open Settings → …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Appliance version / channel
+      description: From the portal status panel (e.g. "20261210.04, beta").
+    validations:
+      required: true
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Hardware class
+      options:
+        - AMD APU (Strix Halo / similar iGPU)
+        - AMD dGPU
+        - NVIDIA dGPU
+        - CPU-only
+        - Other / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Anything from `journalctl`, the portal, or the serial console. Redact credentials.
