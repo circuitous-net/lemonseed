@@ -11,7 +11,7 @@ body:
     id: problem
     attributes:
       label: Problem / motivation
-      description: What does a Lemonseed household want that they cannot do today? Concrete user stories beat abstract capabilities.
+      description: What can't a Lemonseed user do today? Concrete examples beat abstract capabilities.
     validations:
       required: true
   - type: textarea

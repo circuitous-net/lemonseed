@@ -30,7 +30,7 @@ body:
     id: design
     attributes:
       label: Design / plan
-      description: The current draft. Keep it edited in place as decisions are made — do not append revisions in comments.
+      description: The current draft, including alternatives weighed and rejected — trade-offs belong inline where they can be challenged. Keep it edited in place as decisions are made; do not append revisions in comments.
     validations:
       required: true
   - type: textarea
