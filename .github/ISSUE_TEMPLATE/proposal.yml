@@ -1,0 +1,44 @@
+name: Proposal / design
+description: A design or plan being shaped — iterate here, land the approved version to documentation/roadmap via PR.
+labels: [type/proposal]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **How this workflow works:** proposals are iterated *in this issue* —
+        edit the body as the design evolves and hold deliberation in comments.
+        Once approved, the final text is committed to `documentation/roadmap/`
+        as `<creation-date>.<TITLE>.md` (the date is the document's own creation
+        date, not the landing date) via PR, and this issue links to it until the
+        milestone closes. Long-lived specs of record (e.g. MODULES-FRAMEWORK.md)
+        keep living in the repo like any other reviewed file.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Two or three sentences — what is being proposed and for which milestone, if known.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: The situation that motivates the design, including constraints already decided elsewhere (link decision-log entries rather than restating them).
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Design / plan
+      description: The current draft, including alternatives weighed and rejected — trade-offs belong inline where they can be challenged. Keep it edited in place as decisions are made; do not append revisions in comments.
+    validations:
+      required: true
+  - type: textarea
+    id: open-questions
+    attributes:
+      label: Open questions
+      description: Unsettled decisions, each with the working answer if one exists. Strike them as they resolve.
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues / prior art

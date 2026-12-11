@@ -1,0 +1,42 @@
+name: Milestone plan
+description: Scope, phases and definition of done for one milestone (M10, M11, …). One per milestone; linked from the milestone description.
+labels: [type/planning]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **How this works:** This issue is the milestone's plan of record.
+        Keep the theme and definition of done edited in place; the checklist is
+        closed out as the milestone ships. The GitHub milestone itself holds only
+        its one-line theme and links here.
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone
+      description: e.g. "M10"
+    validations:
+      required: true
+  - type: textarea
+    id: theme
+    attributes:
+      label: Theme
+      description: One paragraph — what this milestone makes true about the product.
+    validations:
+      required: true
+  - type: textarea
+    id: dod
+    attributes:
+      label: Definition of done
+      description: Checklist of verifiable end-state claims. Every line should be testable or observable on hardware.
+    validations:
+      required: true
+  - type: textarea
+    id: phases
+    attributes:
+      label: Phases
+      description: Ordered phases with their design gates (which phase needs an approved proposal issue first) and bare-metal checkpoints.
+  - type: textarea
+    id: deferred
+    attributes:
+      label: Explicitly deferred
+      description: What this milestone will NOT do, so scope pressure has somewhere visible to push back to.
