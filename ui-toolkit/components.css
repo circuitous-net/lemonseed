@@ -178,6 +178,7 @@ table.greenbar th, table.greenbar td {
   vertical-align: top;
   padding: var(--sp-1) var(--sp-2);
   font-family: var(--font-body);
+  font-size: 0.98rem;
 }
 table.greenbar thead th,
 table.greenbar tr:first-child th {
@@ -234,6 +235,7 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
 }
 .t-nav a {
   font-family: var(--font-display);
+  font-size: 1.15rem;
   color: var(--pencil);
   text-decoration: none;
 }

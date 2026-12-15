@@ -31,16 +31,19 @@
   --field-line: var(--ink-line);
 
   /* --- type ---------------------------------------------------- */
-  /* Special Elite has no bold/italic upstream: display text
-     differentiates by size and letter-spacing only. */
+  /* Special Elite has no real bold/italic upstream: faux-bold (the
+     UA's synthesized weight) IS the approved production look, and
+     display text differentiates by size and letter-spacing. */
   --font-display: "Special Elite", "Courier New", "Courier", monospace;
   --font-body: "Latin Modern Mono", "Courier New", Courier, monospace;
-  --fs-0: 0.85rem;   /* fine print, hints */
-  --fs-1: 1rem;      /* body */
-  --fs-2: 1.125rem;  /* lede */
+  /* Scale matches the approved lemonseed.ai rendering (A/B'd against
+     production 2026-12-14): body 1.1rem, h1 3rem / h2 2rem / h3 1.35. */
+  --fs-0: 1rem;      /* fine print, hints */
+  --fs-1: 1.1rem;    /* body */
+  --fs-2: 1.2rem;    /* lede */
   --fs-3: 1.35rem;   /* h3, buttons */
-  --fs-4: 1.6rem;    /* h2 */
-  --fs-5: 2.2rem;    /* h1 / page title */
+  --fs-4: 2rem;      /* h2 */
+  --fs-5: 3rem;      /* h1 / page title */
 
   /* --- rhythm --------------------------------------------------- */
   --sp-0: 4px; --sp-1: 8px; --sp-2: 12px; --sp-3: 16px; --sp-4: 24px; --sp-5: 32px;

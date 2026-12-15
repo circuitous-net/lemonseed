@@ -72,11 +72,12 @@ body {
   padding: var(--sp-4) var(--sp-3) calc(var(--sp-5) * 2);
 }
 
-/* --- headings ----------------------------------------------------- */
+/* --- headings -----------------------------------------------------
+   font-weight stays the UA default (bold): Special Elite has a single
+   weight and production relies on the synthesized bold for headings. */
 h1, h2, h3, h4 {
   font-family: var(--font-display);
   color: var(--heading);
-  font-weight: normal;         /* Special Elite has one weight */
   margin: var(--sp-3) 0 var(--sp-1);
 }
 h1 { font-size: var(--fs-5); }
