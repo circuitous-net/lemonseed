@@ -26,8 +26,8 @@
    WebKit does not support `content` on ::marker (the arrow silently
    falls back to the UA bullet on iOS/macOS Safari), so the arrow is
    drawn by li::before with an absolute-positioned hanging indent. */
-ul.typed, ol.typed { padding-left: 3ch; }
-ul.typed { list-style: none; padding-left: 0; }
+ul.typed, ol.typed { padding-left: 2.5em; }   /* prod ul indent */
+ul.typed { list-style: none; }
 ul.typed li {
   position: relative;
   padding-left: 3ch;
@@ -64,6 +64,10 @@ ol.typed li::marker { font-weight: bold; }
    so it tracks font-size and zoom — no fixed px coupling. */
 .callout {
   position: relative;
+  font-size: var(--fs-1);      /* callouts are body-copy sized (prod) */
+  max-width: var(--measure);   /* same cap as body copy, so callouts
+                                  never outrun the paragraphs */
+  line-height: var(--lh-body);
   padding-left: calc(3 * 1ch);
   background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 28"><text x="1" y="21" font-family="monospace" font-size="17" font-weight="bold">%3E</text></svg>');
   background-size: calc(2 * 1ch) calc(var(--lh-body) * 1em);
@@ -167,11 +171,14 @@ ol.typed li::marker { font-weight: bold; }
   border-bottom-color: var(--pencil);
 }
 
-/* ---------- greenbar tables ------------------------------------------ */
+/* ---------- greenbar tables ---------------------------------------- */
 .table-wrap { overflow-x: auto; }
 table.greenbar {
   border-collapse: collapse;
-  margin-top: var(--sp-2);
+  width: 100%;                 /* constant column proportions */
+  font-size: var(--fs-1);      /* measure basis; cells override to 0.98rem */
+  margin-top: 16px;            /* prod value */
+  max-width: var(--measure);   /* data table spans the text measure, not the page */
 }
 table.greenbar th, table.greenbar td {
   text-align: left;
@@ -231,7 +238,7 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-1) calc(var(--sp-4));
-  margin: var(--sp-3) 0;
+  margin: 18px 0 30px;         /* prod values */
 }
 .t-nav a {
   font-family: var(--font-display);
@@ -242,7 +249,7 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
 .t-nav a:hover { text-decoration: underline wavy; }
 
 .site-footer {
-  margin-top: calc(var(--sp-5) * 2);
+  margin-top: 72px;            /* prod value */
   display: flex;
   gap: var(--sp-4);
   font-family: var(--font-display);

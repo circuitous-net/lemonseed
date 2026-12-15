@@ -48,7 +48,7 @@
   /* --- rhythm --------------------------------------------------- */
   --sp-0: 4px; --sp-1: 8px; --sp-2: 12px; --sp-3: 16px; --sp-4: 24px; --sp-5: 32px;
   --lh-body: 1.7;              /* unitless; the callout gutter derives from it */
-  --measure: 78ch;             /* readable line length */
+  --measure: 80ch;             /* readable line length (prod p/li cap) */
 
   /* --- chrome --------------------------------------------------- */
   --tick: 7px;                 /* how far box lines overshoot corners */

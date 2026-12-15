@@ -46,33 +46,38 @@ body {
   background-size: auto;
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: var(--fs-1);
-  line-height: var(--lh-body);
+  /* Body base stays at the UA default (1rem) and NO global line-height:
+     production lemonseed.ai computes everything off 16px/normal and
+     bumps only the body-copy selectors — a global size or leading here
+     inflates every heading, nav, table and rule box. */
   margin: 0;
 }
 
 .t-page {
   max-width: 900px;
   margin: 0 auto;
-  padding: var(--sp-4) var(--sp-3) calc(var(--sp-5) * 2);
+  padding: 40px 28px 64px;   /* prod .page values */
 }
 
-/* --- headings -----------------------------------------------------
-   font-weight stays the UA default (bold): Special Elite has a single
-   weight and production relies on the synthesized bold for headings.
-   line-height is tightened to normal-ish — inheriting the body's 1.7
-   inflated heading boxes and pushed header layouts apart. */
+/* --- headings ----------------------------------------------------- */
 h1, h2, h3, h4 {
   font-family: var(--font-display);
   color: var(--heading);
-  line-height: 1.15;
   margin: var(--sp-3) 0 var(--sp-1);
 }
 h1 { font-size: var(--fs-5); }
 h2 { font-size: var(--fs-4); }
 h3 { font-size: var(--fs-3); }
 
-p { margin: 0 0 var(--sp-2); max-width: var(--measure); }
+/* Body copy is the one place that gets size and leading (prod parity:
+   1.1rem / 1.7, capped at a readable measure). Everything else — nav,
+   tables, rules, headings — stays at the inherited base. */
+p, li {
+  font-size: var(--fs-1);
+  line-height: var(--lh-body);
+  max-width: var(--measure);
+  margin: 0 0 14px;
+}
 
 a {
   color: var(--pencil);
