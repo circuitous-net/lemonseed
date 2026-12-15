@@ -89,6 +89,13 @@ a {
 
 :focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 
+/* Scrollbar in ink, not the UA's dark chrome — a dark thumb on paper
+   reads as a rendering bug (learned on the appliance review). */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-soft); border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); }
+
 kbd, code, .typed-code {
   font-family: var(--font-body);
   background-color: var(--hl-bg);
