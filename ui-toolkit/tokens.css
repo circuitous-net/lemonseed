@@ -1,0 +1,79 @@
+/* ============================================================
+   Lemonseed UI toolkit — tokens
+   One place for every design decision. Consumers override
+   nothing; they inherit. Light "typewriter on paper" is the
+   default; a dark "carbon paper" variant is defined but only
+   activates via [data-theme="dark"] (or by un-commenting the
+   prefers-color-scheme block at the bottom).
+   ============================================================ */
+
+:root {
+  /* --- paper & ink ------------------------------------------ */
+  --paper: #f6efdd;            /* page ground (under any tile image) */
+  --paper-raised: #fbf6ea;     /* panels, cards, dialogs */
+  --ink: #2b2a26;              /* body text: faded typewriter black */
+  --ink-strong: #1c1b18;
+  --heading: #3f3e39;          /* headings are graphite, not pure black */
+  --ink-faint: #6b675c;        /* taglines, fine print (≥4.5:1 on paper) */
+  --ink-line: #55534d;         /* the mid-weight box line, with corner ticks */
+  --line-soft: rgba(43, 42, 38, 0.35);   /* hairlines: table rules etc. */
+
+  /* --- pens --------------------------------------------------- */
+  --pencil: #1e3fa8;           /* ball-point blue: links, accents */
+  --red-ink: #7a2015;          /* warnings, destructive actions */
+  --stamp-ok: #2f6b2f;
+  --stamp-wait: #9a6b10;
+
+  /* --- fills --------------------------------------------------- */
+  --hl-bg: #ffffa0;            /* highlighter yellow (inline code) */
+  --bar-odd: #e2f0d9;          /* greenbar table stripes */
+  --bar-even: #fafde8;
+  --field-line: var(--ink-line);
+
+  /* --- type ---------------------------------------------------- */
+  /* Special Elite has no bold/italic upstream: display text
+     differentiates by size and letter-spacing only. */
+  --font-display: "Special Elite", "Courier New", "Courier", monospace;
+  --font-body: "Latin Modern Mono", "Courier New", Courier, monospace;
+  --fs-0: 0.85rem;   /* fine print, hints */
+  --fs-1: 1rem;      /* body */
+  --fs-2: 1.125rem;  /* lede */
+  --fs-3: 1.35rem;   /* h3, buttons */
+  --fs-4: 1.6rem;    /* h2 */
+  --fs-5: 2.2rem;    /* h1 / page title */
+
+  /* --- rhythm --------------------------------------------------- */
+  --sp-0: 4px; --sp-1: 8px; --sp-2: 12px; --sp-3: 16px; --sp-4: 24px; --sp-5: 32px;
+  --lh-body: 1.7;              /* unitless; the callout gutter derives from it */
+  --measure: 78ch;             /* readable line length */
+
+  /* --- chrome --------------------------------------------------- */
+  --tick: 7px;                 /* how far box lines overshoot corners */
+  --focus-ring: 2px solid var(--pencil);
+}
+
+/* --- Carbon paper (dormant dark variant) -------------------------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #23211c;
+  --paper-raised: #2c2923;
+  --ink: #d8d2c0;
+  --ink-strong: #f0ebdb;
+  --heading: #e5dfcd;
+  --ink-faint: #a39b87;
+  --ink-line: #8a8271;
+  --line-soft: rgba(216, 210, 192, 0.3);
+  --pencil: #7d9bff;
+  --red-ink: #e07a63;
+  --stamp-ok: #7fc47f;
+  --stamp-wait: #d1a44a;
+  --hl-bg: #5a5524;
+  --bar-odd: #31392b;
+  --bar-even: #293026;
+}
+
+/* Turn this on to follow the system instead of staying on paper:
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { /* same declarations as above */ }
+}
+*/

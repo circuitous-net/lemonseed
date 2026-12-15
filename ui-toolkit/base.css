@@ -1,0 +1,102 @@
+/* ============================================================
+   Lemonseed UI toolkit — base
+   Fonts, reset, document-level typography. Load order:
+   tokens.css → base.css → components.css.
+   ============================================================ */
+
+/* --- webfonts (subsetted woff2, latin; licenses alongside) ------ */
+@font-face {
+  font-family: "Special Elite";
+  src: url("fonts/special-elite-latin.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Latin Modern Mono";
+  src: url("fonts/lmmono-regular.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Latin Modern Mono";
+  src: url("fonts/lmmono-bold.woff2") format("woff2");
+  font-weight: bold;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Latin Modern Mono";
+  src: url("fonts/lmmono-italic.woff2") format("woff2");
+  font-weight: normal;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Latin Modern Mono";
+  src: url("fonts/lmmono-bolditalic.woff2") format("woff2");
+  font-weight: bold;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* --- reset ------------------------------------------------------ */
+* { box-sizing: border-box; }
+
+html {
+  /* Pages are paper unless a consumer opts into the dark variant
+     by setting data-theme="dark" on <html> or <body>. */
+  color-scheme: light;
+}
+[data-theme="dark"], [data-theme="dark"] body { color-scheme: dark; }
+
+/* --- document ---------------------------------------------------- */
+body {
+  background-color: var(--paper);
+  /* The paper tile ships with the toolkit; consumers can silence it
+     (flat tone) by overriding --paper-image to none. */
+  background-image: var(--paper-image, url("images/paper-tile.jpg"));
+  background-repeat: repeat;
+  background-size: auto;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-1);
+  line-height: var(--lh-body);
+  margin: 0;
+}
+
+.t-page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: var(--sp-4) var(--sp-3) calc(var(--sp-5) * 2);
+}
+
+/* --- headings ----------------------------------------------------- */
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  color: var(--heading);
+  font-weight: normal;         /* Special Elite has one weight */
+  margin: var(--sp-3) 0 var(--sp-1);
+}
+h1 { font-size: var(--fs-5); }
+h2 { font-size: var(--fs-4); }
+h3 { font-size: var(--fs-3); }
+
+p { margin: 0 0 var(--sp-2); max-width: var(--measure); }
+
+a {
+  color: var(--pencil);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+::selection { background: var(--hl-bg); }
+
+:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+kbd, code, .typed-code {
+  font-family: var(--font-body);
+  background-color: var(--hl-bg);
+  padding: 0 0.25ch;
+}
