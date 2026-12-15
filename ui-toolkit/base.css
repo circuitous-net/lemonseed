@@ -1,0 +1,96 @@
+/* ============================================================
+   Lemonseed UI toolkit — base
+   Fonts, reset, document-level typography. Load order:
+   tokens.css → base.css → components.css.
+   ============================================================ */
+
+/* --- webfonts (subsetted woff2, latin; licenses alongside) ------ */
+@font-face {
+  font-family: "Special Elite";
+  src: url("fonts/special-elite-latin.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Latin Modern Mono";
+  src: url("fonts/lmmono-regular.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+/* Exactly ONE Latin Modern Mono face ships (subsetted from the
+   lmmono10-regular master — the "lt" variant files render visibly
+   thinner, an A/B mismatch against production). Bold and italic are
+   browser-synthesized from this single face, which is precisely how
+   production lemonseed.ai renders them; do not add real bold/italic
+   faces without re-checking parity. */
+
+/* --- reset ------------------------------------------------------ */
+* { box-sizing: border-box; }
+
+html {
+  /* Pages are paper unless a consumer opts into the dark variant
+     by setting data-theme="dark" on <html> or <body>. */
+  color-scheme: light;
+}
+[data-theme="dark"], [data-theme="dark"] body { color-scheme: dark; }
+
+/* --- document ---------------------------------------------------- */
+body {
+  background-color: var(--paper);
+  /* The paper tile ships with the toolkit; consumers can silence it
+     (flat tone) by overriding --paper-image to none. */
+  background-image: var(--paper-image, url("images/paper-tile.jpg"));
+  background-repeat: repeat;
+  background-size: auto;
+  color: var(--ink);
+  font-family: var(--font-body);
+  /* Body base stays at the UA default (1rem) and NO global line-height:
+     production lemonseed.ai computes everything off 16px/normal and
+     bumps only the body-copy selectors — a global size or leading here
+     inflates every heading, nav, table and rule box. */
+  margin: 0;
+}
+
+.t-page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 40px 28px 64px;   /* prod .page values */
+}
+
+/* --- headings ----------------------------------------------------- */
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  color: var(--heading);
+  margin: var(--sp-3) 0 var(--sp-1);
+}
+h1 { font-size: var(--fs-5); }
+h2 { font-size: var(--fs-4); }
+h3 { font-size: var(--fs-3); }
+
+/* Body copy is the one place that gets size and leading (prod parity:
+   1.1rem / 1.7, capped at a readable measure). Everything else — nav,
+   tables, rules, headings — stays at the inherited base. */
+p, li {
+  font-size: var(--fs-1);
+  line-height: var(--lh-body);
+  max-width: var(--measure);
+  margin: 0 0 14px;
+}
+
+a {
+  color: var(--pencil);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+::selection { background: var(--hl-bg); }
+
+:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+kbd, code, .typed-code {
+  font-family: var(--font-body);
+  background-color: var(--hl-bg);
+  padding: 0 0.25ch;
+}

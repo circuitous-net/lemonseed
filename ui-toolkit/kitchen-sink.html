@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lemonseed UI toolkit — kitchen sink</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="icon" href="images/brand/lemon-favicon.ico">
+  <script src="text-hr.js" defer></script>
+  <script src="ascii-progress.js" defer></script>
+  <script src="panel-ticks.js" defer></script>
+</head>
+<body>
+<div class="t-page">
+
+  <header>
+    <h1 style="margin-bottom:0">Lemonseed UI toolkit</h1>
+    <p class="fine-print">kitchen sink — every component, paper light theme</p>
+  </header>
+
+  <nav class="t-nav" aria-label="Sections">
+    <a href="#type">Type</a><a href="#voice">Voice</a><a href="#panels">Panels</a>
+    <a href="#buttons">Buttons</a><a href="#forms">Forms</a><a href="#data">Data</a>
+  </nav>
+
+  <!-- ================= Type ================= -->
+  <section id="type">
+    <h2>Typography</h2>
+    <hr>
+    <p class="lede">The lede: bold, red pencil, first thing you read.</p>
+    <p>Body copy set in Latin Modern Mono. It carries <strong>true bold</strong>,
+      <em>true italic</em>, and <strong><em>bold italic</em></strong> now that the
+      subsetter ships all four styles. Inline code is a highlighter pass:
+      <code>lemonseed.local</code>.</p>
+    <h3>A third-level heading</h3>
+    <p class="fine-print">Fine print: small, gray, italic — for caveats only.</p>
+  </section>
+
+  <!-- ================= Voice ================= -->
+  <section id="voice">
+    <h2>Voice &amp; callouts</h2>
+    <hr>
+    <ul class="typed">
+      <li>Typed arrow list items, one</li>
+      <li>Another item, with a link to <a href="#">nowhere in particular</a></li>
+      <li>A third, wrapping across two lines so you can check the gutter and spacing behave under wrap</li>
+    </ul>
+
+    <div class="callout" style="margin-top:16px">
+      A neutral callout. The &gt; marks sit one per line in the left gutter
+      and must keep tracking the text no matter how many lines this runs to
+      when you resize the window narrower and narrower.
+    </div>
+    <div class="callout warning" style="margin-top:16px">
+      A red-ink warning callout — reserved for destructive-action warnings.
+      Installing erases everything on the chosen PC, so this voice must
+      always stay unmistakable.
+    </div>
+    <p class="punchline">The punchline, set in Special Elite.</p>
+  </section>
+
+  <!-- ================= Panels ================= -->
+  <section id="panels">
+    <h2>Panels &amp; the tick corner</h2>
+    <hr>
+    <div class="panel">
+      <strong>Standard panel.</strong> The four box lines overshoot their
+      intersections by a few pixels — check each corner against the draftsman's
+      look. This is the control plane's pane, login card and dialog surface.
+    </div>
+    <div class="panel" style="--tick:12px">
+      <strong>--tick: 12px.</strong> The overshoot is one token; panels, cards and
+      dialogs all inherit it, so one edit moves every box on every page.
+    </div>
+    <div class="panel pen-blue">
+      <strong>Blue-pen panel.</strong> Same box, ball-point blue — set
+      .pen-blue (or override --pen) when a page wants that voice. Ticks are
+      randomized 2-8px per corner by panel-ticks.js.
+    </div>
+    <span class="stamp ok">ready</span>
+    <span class="stamp wait" style="margin-left:8px">waiting</span>
+    <span class="stamp bad" style="margin-left:8px">failed</span>
+    <span class="pill" style="margin-left:8px"><b>quiet pill</b> for context, not verdicts</span>
+  </section>
+
+  <!-- ================= Buttons ================= -->
+  <section id="buttons">
+    <h2>Buttons</h2>
+    <hr>
+    <button class="btn">Continue setup</button>
+    <button class="btn danger" style="margin-left:8px">Delete user</button>
+    <button class="btn ghost" style="margin-left:8px">Show details</button>
+    <button class="btn" disabled style="margin-left:8px">Reboot</button>
+  </section>
+
+  <!-- ================= Forms ================= -->
+  <section id="forms">
+    <h2>Forms</h2>
+    <hr>
+    <div class="field">
+      <label for="ks-name">Appliance name</label>
+      <input id="ks-name" type="text" value="larry">
+    </div>
+    <div class="field">
+      <label for="ks-model">AI model</label>
+      <select id="ks-model">
+        <option>Gemma-4 12B — good general chat</option>
+        <option>Llama 3.2 8B — fastest replies</option>
+      </select>
+    </div>
+    <button class="btn">Save</button>
+
+    <h3>Progress, the typewriter way</h3>
+    <p class="fine-print" style="margin-bottom:4px">Downloading model · 62%</p>
+    <span class="ascii-progress" data-value="62"></span>
+    <p class="fine-print" style="margin-top:8px">
+      <button class="btn ghost" onclick="bump()">+10%</button>
+      drive it live — asciiProgress.update(el, pct)
+    </p>
+  </section>
+
+  <!-- ================= Data ================= -->
+  <section id="data">
+    <h2>Greenbar data</h2>
+    <hr>
+    <div class="table-wrap">
+      <table class="greenbar">
+        <thead>
+          <tr><th></th><th>Minimum</th><th>Comfortable</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Processor</td><td>Intel or AMD, 4 cores</td><td>Recent Core i3 / Ryzen 5</td></tr>
+          <tr><td>Memory</td><td>8 GB</td><td>16 GB or more</td></tr>
+          <tr><td>Storage</td><td>128 GB SSD</td><td>256 GB NVMe SSD</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <!-- Footer content is per-consumer; the toolkit only supplies
+         .site-footer layout. The cat is a website concern. -->
+    <a href="#"><img src="images/brand/github-mark.svg" height="20" width="20" alt="" style="vertical-align:-3px"> GitHub</a>
+  </footer>
+
+</div>
+<script>
+  function bump() {
+    const el = document.querySelector('.ascii-progress');
+    const v = (Number(el.dataset.value) + 10) % 110;
+    asciiProgress.update(el, Math.min(100, v));
+  }
+</script>
+</body>
+</html>

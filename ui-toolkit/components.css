@@ -1,0 +1,261 @@
+/* ============================================================
+   Lemonseed UI toolkit — components
+   Load order: tokens.css → base.css → components.css.
+   Component names mirror the control plane's where they exist
+   (.panel, .btn) so adopting pages change markup minimally.
+   ============================================================ */
+
+/* ---------- the =- rule ----------------------------------------
+   text-hr.js replaces every <hr> with <div class="eq-rule"> and
+   fills it to the exact glyph. The class also works server-side:
+   emit "=-=-..." yourself and skip the script. */
+.eq-rule {
+  font-family: var(--font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  margin: 1em 0;
+  height: 1em;
+  line-height: 1;
+  color: inherit;
+  border: none;
+  padding: 0;
+  user-select: all;
+}
+
+/* ---------- lists: typed arrows ----------------------------------
+   WebKit does not support `content` on ::marker (the arrow silently
+   falls back to the UA bullet on iOS/macOS Safari), so the arrow is
+   drawn by li::before with an absolute-positioned hanging indent. */
+ul.typed, ol.typed { padding-left: 2.5em; }   /* prod ul indent */
+ul.typed { list-style: none; }
+ul.typed li {
+  position: relative;
+  padding-left: 3ch;
+}
+ul.typed li::before {
+  content: "=>";
+  position: absolute;
+  left: 0;
+  font-weight: bold;
+}
+ol.typed li::marker { font-weight: bold; }
+
+/* ---------- voice -------------------------------------------------- */
+.lede {
+  font-size: var(--fs-2);
+  font-weight: bold;
+  color: var(--red-ink);
+}
+.punchline {
+  font-family: var(--font-display);
+  font-size: var(--fs-3);
+  color: var(--heading);
+  margin-top: var(--sp-3);
+}
+.fine-print {
+  font-size: var(--fs-0);
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+/* ---------- callouts ---------------------------------------------
+   A ">" in the gutter of every wrapped line. The tile is sized
+   from the element's own metrics (2ch wide, one body line tall),
+   so it tracks font-size and zoom — no fixed px coupling. */
+.callout {
+  position: relative;
+  font-size: var(--fs-1);      /* callouts are body-copy sized (prod) */
+  max-width: var(--measure);   /* same cap as body copy, so callouts
+                                  never outrun the paragraphs */
+  line-height: var(--lh-body);
+  padding-left: calc(3 * 1ch);
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 28"><text x="1" y="21" font-family="monospace" font-size="17" font-weight="bold">%3E</text></svg>');
+  background-size: calc(2 * 1ch) calc(var(--lh-body) * 1em);
+  background-repeat: repeat-y;
+}
+.callout.warning { color: var(--red-ink); }
+.callout p:last-child { margin-bottom: 0; }
+
+/* ---------- panels: box lines with corner ticks -------------------
+   The border is drawn by two pseudo-elements so each line can
+   overshoot its intersection, like a drafted box. ::before carries
+   the top+bottom rules (extended left/right), ::after carries the
+   left+right rules (extended up/down).
+
+   Each corner's overshoot has its own --tick-* variable, defaulting
+   to --tick. Include panel-ticks.js to randomize them 2-8px per box
+   for a hand-drawn look; otherwise all corners share --tick.
+   Line color is --pen: dark grey by default, .panel.pen-blue draws
+   the same box in ball-point blue. */
+.panel {
+  position: relative;
+  background: var(--paper-raised);
+  padding: var(--sp-2) var(--sp-3);
+  margin: var(--sp-3) 0;
+  --pen: var(--ink-line);
+}
+.panel.pen-blue { --pen: var(--pencil); }
+.panel::before,
+.panel::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.panel::before {
+  top: 0; bottom: 0;
+  left: calc(-1 * var(--tick-left, var(--tick)));
+  right: calc(-1 * var(--tick-right, var(--tick)));
+  border-top: 1.5px solid var(--pen);
+  border-bottom: 1.5px solid var(--pen);
+}
+.panel::after {
+  left: 0; right: 0;
+  top: calc(-1 * var(--tick-top, var(--tick)));
+  bottom: calc(-1 * var(--tick-bottom, var(--tick)));
+  border-left: 1.5px solid var(--pen);
+  border-right: 1.5px solid var(--pen);
+}
+
+/* ---------- buttons: bracketed text --------------------------------
+   Special Elite has one weight, so a filled "primary" look is not
+   available; the brackets are the affordance. */
+.btn {
+  display: inline-block;
+  font-family: var(--font-display);
+  font-size: var(--fs-3);
+  color: var(--pencil);
+  background: none;
+  border: none;
+  padding: 0 1ch;
+  margin: var(--sp-2) 0;
+  cursor: pointer;
+}
+.btn::before { content: "[ "; }
+.btn::after { content: " ]"; }
+.btn:hover { text-decoration: underline; }
+.btn.danger { color: var(--red-ink); }
+.btn.ghost {
+  color: var(--ink);
+  font-size: var(--fs-1);
+}
+.btn[disabled] {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+
+/* ---------- form fields on the rule line ---------------------------- */
+.field { margin: var(--sp-2) 0; max-width: var(--measure); }
+.field label {
+  display: block;
+  font-family: var(--font-body);
+  font-size: var(--fs-0);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: var(--sp-0);
+}
+.field input,
+.field select {
+  width: 100%;
+  border: none;
+  border-bottom: 1.5px solid var(--field-line);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-1);
+  padding: var(--sp-0) 2px;
+}
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: none;
+  border-bottom-color: var(--pencil);
+}
+
+/* ---------- greenbar tables ---------------------------------------- */
+.table-wrap { overflow-x: auto; }
+table.greenbar {
+  border-collapse: collapse;
+  width: 100%;                 /* constant column proportions */
+  font-size: var(--fs-1);      /* measure basis; cells override to 0.98rem */
+  margin-top: 16px;            /* prod value */
+  max-width: var(--measure);   /* data table spans the text measure, not the page */
+}
+table.greenbar th, table.greenbar td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-body);
+  font-size: 0.98rem;
+}
+table.greenbar thead th,
+table.greenbar tr:first-child th {
+  border-bottom: 2px solid var(--ink-line);
+  color: var(--heading);
+}
+/* Stripe tbody rows only — header position must not matter. */
+table.greenbar tbody tr:nth-child(odd) { background-color: var(--bar-odd); }
+table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
+
+/* ---------- stamps & pills --------------------------------------------
+   A stamp is a verdict; slight rotation only on bad, like the one
+   time somebody really stamped the page. */
+.stamp {
+  display: inline-block;
+  font-family: var(--font-body);
+  font-size: var(--fs-0);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border: 1.5px solid currentColor;
+  padding: 0 1ch;
+}
+.stamp.ok { color: var(--stamp-ok); }
+.stamp.wait { color: var(--stamp-wait); }
+.stamp.bad { color: var(--red-ink); transform: rotate(-2deg); }
+
+.pill {
+  display: inline-block;
+  font-size: var(--fs-0);
+  border: 1px solid var(--line-soft);
+  padding: 0 1ch;
+  color: var(--ink-faint);
+}
+
+/* ---------- ASCII progress ---------------------------------------------
+   [#####·····] rendered as text by ascii-progress.js from a
+   data-value="0..100". The element carries an aria-progressbar role. */
+.ascii-progress {
+  display: inline-block;
+  /* 30 monospace cells = data-cols (28) + the two brackets; keep in
+     step with ascii-progress.js's DEFAULT_COLS. */
+  min-width: calc(30 * 1ch);
+  font-family: var(--font-body);
+  white-space: pre;
+  letter-spacing: 0;
+}
+
+/* ---------- nav & footer ------------------------------------------------- */
+.t-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) calc(var(--sp-4));
+  margin: 18px 0 30px;         /* prod values */
+}
+.t-nav a {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--pencil);
+  text-decoration: none;
+}
+.t-nav a:hover { text-decoration: underline wavy; }
+
+.site-footer {
+  margin-top: 72px;            /* prod value */
+  display: flex;
+  gap: var(--sp-4);
+  font-family: var(--font-display);
+}
+
+/* ---------- small screens ------------------------------------------------ */
+@media (max-width: 600px) {
+  .t-page { padding: var(--sp-3) var(--sp-2) var(--sp-5); }
+}
