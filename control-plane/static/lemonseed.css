@@ -321,32 +321,24 @@ ol.typed li::marker { font-weight: bold; }
   border-right: 1.5px solid var(--pen);
 }
 
-/* ---------- buttons: bracketed text --------------------------------
-   Special Elite has one weight, so a filled "primary" look is not
-   available; the brackets are the affordance. */
-.btn {
-  display: inline-block;
-  font-family: var(--font-display);
-  font-size: var(--fs-3);
-  color: var(--pencil);
-  background: none;
-  border: none;
-  padding: 0 1ch;
-  margin: var(--sp-2) 0;
+/* ---------- buttons: hairline box (the one button style) ------------- */
+.cta, .btn {
+  display: block; width: 100%;
+  margin-top: var(--sp-2); padding: 0.5rem 1ch;
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
   cursor: pointer;
+  font-family: var(--font-display); font-size: var(--fs-3);
+  color: var(--pencil); text-align: center;
 }
-.btn::before { content: "[ "; }
-.btn::after { content: " ]"; }
-.btn:hover { text-decoration: underline; }
-.btn.danger { color: var(--red-ink); }
-.btn.ghost {
-  color: var(--ink);
-  font-size: var(--fs-1);
+.btn.primary { color: var(--pencil); }
+.cta:hover, .btn:not([disabled]):hover {
+  border-color: var(--pencil); background: transparent;
 }
-.btn[disabled] {
-  color: var(--ink-faint);
-  cursor: not-allowed;
-}
+.btn.ghost { display: inline-block; width: auto; font-size: var(--fs-1);
+             border-color: var(--line-soft); color: var(--ink); }
+.btn.danger, .owui-actions button.danger { color: var(--red-ink); }
+.btn[disabled] { color: var(--ink-faint); cursor: not-allowed; }
 
 /* ---------- form fields on the rule line ---------------------------- */
 .field { margin: var(--sp-2) 0; max-width: var(--measure); }
@@ -451,7 +443,11 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
   color: var(--pencil);
   text-decoration: none;
 }
-.t-nav a:hover { text-decoration: underline wavy; }
+.t-nav a:hover {
+  color: var(--pencil);
+  text-decoration-line: underline;
+  text-decoration-style: double;   /* selection style: two lines, same ink */
+}
 
 .site-footer {
   margin-top: 72px;            /* prod value */
@@ -498,16 +494,23 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
 }
 
 h1 { margin: var(--sp-2) 0 var(--sp-1); }
-.lede { color: var(--ink-faint); line-height: var(--lh-body); margin: 0; }
+/* In the CP, .lede marks explanatory copy inside panels — body voice,
+   not the site's red punchline. */
+.lede {
+  color: var(--ink);
+  font-weight: normal;
+  font-size: var(--fs-1);
+  line-height: var(--lh-body);
+}
 
 /* --- panels & cards: shared tick-corner box -------------------------- */
 .panel, .landing, .login-card, .dialog, .cp-down .card {
   position: relative;
   background: var(--paper-raised);
 }
-.login-card, .landing { max-width: none; }
-.login-card { width: 100%; text-align: left; padding: var(--sp-4) var(--sp-3); }
 .landing { padding: var(--sp-2); text-align: left; }
+.login-card { width: 100%; text-align: left;
+              padding: var(--sp-4) var(--sp-3); }
 
 /* the drafted-box lines, same as the toolkit .panel */
 .panel::before, .panel::after,
@@ -548,7 +551,7 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 /* --- status rows ------------------------------------------------------ */
 .row { display: flex; justify-content: space-between; gap: var(--sp-2);
        padding: var(--sp-1) 0; align-items: baseline; }
-.row + .row { border-top: 1px dashed var(--line-soft); }
+.row + .row { border-top: 1px solid var(--line-soft); }
 .name { color: var(--ink-faint); font-size: 0.92rem; }
 .state {
   font-family: var(--font-display);
@@ -630,11 +633,26 @@ input:focus-visible, select:focus-visible {
 .err { color: var(--red-ink); }
 .okmsg { color: var(--stamp-ok); }
 
+/* --- full-screen pages: nominal width --------------------------------
+   A wide monitor must not stretch the login card, the first-boot picker
+   or any other full-bleed page. 1000px is the appliance's nominal
+   reading width; everything centers inside it. */
+.app-shell, .login-page {
+  max-width: 1000px;
+  margin-left: auto; margin-right: auto;
+}
+@media (min-width: 1052px) {
+  /* keep a visible paper margin either side of the shell edge */
+  .app-shell { border-left: 1.5px solid var(--ink-line);
+               border-right: 1.5px solid var(--ink-line); }
+}
+
 /* --- app shell & bar ----------------------------------------------------- */
 .app-shell {
-  max-width: none; margin: 0; padding: 0; min-height: 100vh;
+  margin: 0; padding: 0; min-height: 100vh;
   display: flex; flex-direction: column;
 }
+.login-card { width: 100%; }
 .app-bar {
   display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
   padding: var(--sp-1) var(--sp-2);
@@ -652,7 +670,8 @@ input:focus-visible, select:focus-visible {
   font-family: var(--font-display); font-size: 0.95rem;
   padding: var(--sp-0) var(--sp-1);
 }
-.app-bar .nav a:hover { color: var(--pencil); text-decoration: underline wavy; }
+.app-bar .nav a:hover { color: var(--pencil); text-decoration-line: underline;
+  text-decoration-style: double; }
 .app-bar .nav a.active {
   color: var(--paper-raised); background: var(--heading);
 }
@@ -800,11 +819,19 @@ input:focus-visible, select:focus-visible {
   line-height: 1.5;
 }
 .owui-status {
-  border-left: 3px solid var(--pencil);
-  padding: var(--sp-0) var(--sp-1); margin: var(--sp-1) 0 0;
-  font-size: 0.9rem; line-height: 1.5; background: var(--paper-raised);
+  /* Callout voice: the toolkit's > gutter (red when .bad), replacing
+     the neon left-bar style. */
+  max-width: var(--measure);
+  font-size: var(--fs-1); line-height: var(--lh-body);
+  background-color: transparent;
+  padding-left: calc(3 * 1ch);
+  border-left: none; border-radius: 0;
+  margin: var(--sp-1) 0 0;
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 28"><text x="1" y="21" font-family="monospace" font-size="17" font-weight="bold">%3E</text></svg>');
+  background-size: calc(2 * 1ch) calc(var(--lh-body) * 1em);
+  background-repeat: repeat-y;
 }
-.owui-status.bad { border-left-color: var(--red-ink); }
+.owui-status.bad { color: var(--red-ink); }
 .owui-status[hidden] { display: none; }
 
 /* --- accounts ------------------------------------------------------------------ */
@@ -914,7 +941,8 @@ html.dialog-open body { overflow: hidden; }
 table.grid { width: 100%; border-collapse: collapse; }
 table.grid th, table.grid td {
   text-align: left; padding: var(--sp-0) var(--sp-1);
-  border-bottom: 1px dashed var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);   /* solid hairline — dashes
+                                                  are not in the style guide */
   font-size: 0.92rem; vertical-align: top;
 }
 table.grid th {
@@ -946,7 +974,7 @@ td.col-email { color: var(--ink-faint); }
   align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-1);
 }
 .dialog-field label { color: var(--ink-faint); font-size: 0.86rem; }
-.dialog-field input[readonly] { border-bottom-style: dashed; color: var(--ink-faint); }
+.dialog-field input[readonly] { border-bottom-style: solid; color: var(--ink-faint); }
 .dialog-field + .owui-hint { margin: -0.3rem 0 var(--sp-1); }
 .dialog-check {
   display: flex; align-items: center; gap: 0.55rem;

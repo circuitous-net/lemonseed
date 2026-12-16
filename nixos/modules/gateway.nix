@@ -891,6 +891,24 @@ in
         '';
       };
 
+      # Toolkit webfonts + paper texture (M12 UI): the stylesheet references
+      # fonts/*.woff2 and images/paper-tile.jpg relative to itself, so they
+      # must be reachable pre-login exactly like the stylesheet above.
+      locations."/_lemonseed/fonts/" = {
+        alias = "${cpStatic}/fonts/";
+        extraConfig = ''
+          expires 7d;
+          add_header Cache-Control "public";
+        '';
+      };
+      locations."/_lemonseed/images/" = {
+        alias = "${cpStatic}/images/";
+        extraConfig = ''
+          expires 7d;
+          add_header Cache-Control "public";
+        '';
+      };
+
       # The one stylesheet root (M6.6 S5.8): setup, login, the shell, the settings
       # panel and the gateway's own not-ready page all read this file, so they
       # cannot drift apart. Served from the read-only image, not the control

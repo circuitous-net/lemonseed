@@ -3016,6 +3016,10 @@ def page_shell(snap: dict[str, Any], *, view: str = "chat") -> bytes:
     <p class="status-line wait" id="landing-status">Starting…</p>
     <div id="landing-picker" hidden>
       <div id="landing-cards" class="model-cards"></div>
+      <div class="model-legend">
+      <span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
+      <span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
+      </div>
     </div>
   </div>
 </div>
@@ -3251,9 +3255,10 @@ const landingPicker = createModelPicker({{
     status.style.display = '';
   }},
   onAccepted: function () {{
-    // Download is starting — the next poll leaves awaiting-choice and shows progress.
-    const picker = document.getElementById('landing-picker');
-    if (picker) picker.hidden = true;
+    // Acceptance is HELD by refreshStatus (the .accepted-hold class):
+    // the picked card stays highlighted for a beat before the
+    // Getting-Ready state takes over. Hiding the list here made the
+    // click read as dead.
   }},
 }});
 
@@ -3294,23 +3299,46 @@ async function refreshStatus() {{
     const httpReady = !!owui.http_ready;
     const policyOk = !!(owui.owui_policy && owui.owui_policy.ok === true);
     const modelReady = chat.state === 'ready';
+    // Inline model picker on the first-login landing. After a pick is
+    // accepted we HOLD it (M12 UI review): hide-on-poll made the click
+    // read as dead, so keep the chosen card highlighted for a beat.
+    const pickerEl = document.getElementById('landing-picker');
+    let holdPicker = false;
+    if (pickerEl) {{
+      const awaiting = chat.state === 'awaiting-choice';
+      if (awaiting && pickerEl.hidden) {{
+        window.__landingHoldShown = false;
+        pickerEl.hidden = false;
+        loadLandingPicker();
+      }} else if (!awaiting && !pickerEl.hidden &&
+                 pickerEl.classList.contains('accepted-hold')) {{
+        holdPicker = true;
+        if (!window.__landingHoldShown) {{
+          window.__landingHoldShown = true;
+          const head = document.getElementById('landing-title');
+          const sub = document.getElementById('landing-lede');
+          const st = document.getElementById('landing-status');
+          if (head) head.textContent = 'Model chosen';
+          if (sub) sub.textContent = 'Lemonseed is preparing it now.';
+          if (st) st.style.display = 'none';
+        }}
+        setTimeout(function () {{ pickerEl.hidden = true; }}, 3000);
+      }} else if (!awaiting && !pickerEl.hidden) {{
+        pickerEl.hidden = true;
+      }}
+    }}
     const copy = landingCopy(chat, owui);
     const title = document.getElementById('landing-title');
     const lede = document.getElementById('landing-lede');
     const status = document.getElementById('landing-status');
-    if (title) title.textContent = copy.title;
-    if (lede) lede.textContent = copy.workflow;
-    if (status) {{
-      status.textContent = copy.task;
-      status.className = 'status-line ' + copy.cls;
-      status.style.display = copy.task ? '' : 'none';
-    }}
-    // Inline model picker on the first-login landing while awaiting a choice.
-    const picker = document.getElementById('landing-picker');
-    if (picker) {{
-      const awaiting = chat.state === 'awaiting-choice';
-      if (awaiting && picker.hidden) {{ picker.hidden = false; loadLandingPicker(); }}
-      else if (!awaiting && !picker.hidden) {{ picker.hidden = true; }}
+    if (!holdPicker) {{
+      if (title) title.textContent = copy.title;
+      if (lede) lede.textContent = copy.workflow;
+      if (status) {{
+        status.textContent = copy.task;
+        status.className = 'status-line ' + copy.cls;
+        status.style.display = copy.task ? '' : 'none';
+      }}
     }}
     if (owuiResetting(owui)) retireChatFrame();
     if (ui === 'ready' && httpReady && modelReady && policyOk && await gatewayReachable()) {{

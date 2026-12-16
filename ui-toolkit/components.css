@@ -116,32 +116,24 @@ ol.typed li::marker { font-weight: bold; }
   border-right: 1.5px solid var(--pen);
 }
 
-/* ---------- buttons: bracketed text --------------------------------
-   Special Elite has one weight, so a filled "primary" look is not
-   available; the brackets are the affordance. */
-.btn {
-  display: inline-block;
-  font-family: var(--font-display);
-  font-size: var(--fs-3);
-  color: var(--pencil);
-  background: none;
-  border: none;
-  padding: 0 1ch;
-  margin: var(--sp-2) 0;
+/* ---------- buttons: hairline box (the one button style) ------------- */
+.cta, .btn {
+  display: block; width: 100%;
+  margin-top: var(--sp-2); padding: 0.5rem 1ch;
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
   cursor: pointer;
+  font-family: var(--font-display); font-size: var(--fs-3);
+  color: var(--pencil); text-align: center;
 }
-.btn::before { content: "[ "; }
-.btn::after { content: " ]"; }
-.btn:hover { text-decoration: underline; }
-.btn.danger { color: var(--red-ink); }
-.btn.ghost {
-  color: var(--ink);
-  font-size: var(--fs-1);
+.btn.primary { color: var(--pencil); }
+.cta:hover, .btn:not([disabled]):hover {
+  border-color: var(--pencil); background: transparent;
 }
-.btn[disabled] {
-  color: var(--ink-faint);
-  cursor: not-allowed;
-}
+.btn.ghost { display: inline-block; width: auto; font-size: var(--fs-1);
+             border-color: var(--line-soft); color: var(--ink); }
+.btn.danger, .owui-actions button.danger { color: var(--red-ink); }
+.btn[disabled] { color: var(--ink-faint); cursor: not-allowed; }
 
 /* ---------- form fields on the rule line ---------------------------- */
 .field { margin: var(--sp-2) 0; max-width: var(--measure); }
@@ -246,7 +238,11 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
   color: var(--pencil);
   text-decoration: none;
 }
-.t-nav a:hover { text-decoration: underline wavy; }
+.t-nav a:hover {
+  color: var(--pencil);
+  text-decoration-line: underline;
+  text-decoration-style: double;   /* selection style: two lines, same ink */
+}
 
 .site-footer {
   margin-top: 72px;            /* prod value */
