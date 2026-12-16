@@ -3011,15 +3011,9 @@ def page_shell(snap: dict[str, Any], *, view: str = "chat") -> bytes:
 <div class="frame-wrap">
 <div class="frame-fallback {landing_class}" id="chat-fallback">
   <div class="landing" id="landing-card">
-    <h2>Large Language Model</h2>
-    <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
     <p class="status-line wait" id="landing-status">Starting…</p>
     <div id="landing-picker" hidden>
-      <div id="landing-cards" class="model-cards"></div>
-      <div class="model-legend">
-      <span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
-      <span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
-      </div>
+      {MODEL_PICKER_SECTION}
     </div>
   </div>
 </div>
@@ -3242,7 +3236,7 @@ window.addEventListener('popstate', () => {{
 // The picker itself is the shared MODEL_PICKER_JS component; only the mount
 // and the refusal wording belong to this page.
 const landingPicker = createModelPicker({{
-  cardsId: 'landing-cards',
+  cardsId: 'model-cards',   // mounts inside MODEL_PICKER_SECTION
   onRefused: async function (res) {{
     // Before M6.6 a non-admin clicking a card got no answer at all. The
     // reason is already written for the operator.
@@ -3944,6 +3938,15 @@ def settings_rail() -> str:
 # one card factory, one state machine. Per-page glue lives in each page's own
 # script block below — it only decides where the cards mount and what a
 # refusal says there.
+MODEL_PICKER_SECTION = r"""
+<h2>Large Language Model</h2>
+<p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
+<div id="model-cards" class="model-cards"></div>
+<div class="model-legend">
+<span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
+<span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
+</div>
+"""
 MODEL_PICKER_JS = r"""
 // Card layout (BM-3 feedback): left column = flag + name with SMART and SIZE
 // stacked small beneath; right column = the description. Each fact renders on
@@ -4856,13 +4859,7 @@ lights and no network, until someone presses the power button on the box.</p>
 </div>
 <div class="pane" id="pane-models" role="tabpanel" aria-labelledby="tab-models" tabindex="-1" hidden>
 <section class="panel" id="model-picker">
-<h2>Large Language Model</h2>
-<p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
-<div id="model-cards" class="model-cards"></div>
-<div class="model-legend">
-<span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
-<span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
-</div>
+{MODEL_PICKER_SECTION}
 </section>
 </div>
 <div class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat" tabindex="-1" hidden>

@@ -531,6 +531,11 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 .landing { padding: var(--sp-2); text-align: left; }
 .login-card { width: 100%; text-align: left;
               padding: var(--sp-4) var(--sp-3); }
+/* The action centers so it aligns with the heading, not the fields. */
+.login-card .cta, .login-card .btn {
+  display: block; width: max-content;
+  margin-left: auto; margin-right: auto;
+}
 
 /* the drafted-box lines, same as the toolkit .panel */
 .panel::before, .panel::after,
@@ -889,13 +894,15 @@ button.gear { background: none; border: 0; font: inherit; cursor: pointer; }
 .pane[hidden] { display: none; }
 @media (max-width: 720px) {
   .settings-app { display: block; padding: var(--sp-2) 0.85rem var(--sp-4); }
+  /* Tabs move ABOVE the panes and stay fully labelled — hiding the
+     labels collapsed the rail into an unidentifiable strip (M12 review).
+     Wrapping beats scrolling at phone widths. */
   .settings-rail {
-    position: static; flex-direction: row; overflow-x: auto;
+    position: static; flex-direction: row; flex-wrap: wrap;
     margin-bottom: var(--sp-1);
     border-top: 1.5px solid var(--ink-line); border-bottom: 1.5px solid var(--ink-line);
   }
-  .rail-item { flex: 1 0 auto; justify-content: center; }
-  .rail-item .rail-label { display: none; }
+  .rail-item { padding: var(--sp-0) var(--sp-2); }
 }
 
 /* --- the one dialog --------------------------------------------------------------- */
