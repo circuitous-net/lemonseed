@@ -599,7 +599,7 @@ summary { color: var(--ink-faint); cursor: pointer; font-family: var(--font-disp
 /* --- forms on the rule line ------------------------------------------- */
 label {
   display: block; margin: var(--sp-1) 0 var(--sp-0);
-  color: var(--ink-faint); font-size: 0.9rem;
+  color: var(--ink-faint); font-size: 1rem;
   font-family: var(--font-body);
   letter-spacing: 0.08em; text-transform: uppercase;
 }
@@ -969,7 +969,7 @@ td.col-email { color: var(--ink-faint); }
   display: grid; grid-template-columns: minmax(6.5rem, 38%) minmax(0, 1fr);
   align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-1);
 }
-.dialog-field label { color: var(--ink-faint); font-size: 0.86rem; }
+.dialog-field label { color: var(--ink-faint); font-size: 0.95rem; }
 .dialog-field input[readonly] { border-bottom-style: solid; color: var(--ink-faint); }
 .dialog-field + .owui-hint { margin: -0.3rem 0 var(--sp-1); }
 .dialog-check {
