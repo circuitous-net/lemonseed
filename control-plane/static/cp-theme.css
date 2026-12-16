@@ -100,29 +100,15 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 .state.wait { color: var(--stamp-wait); }
 .state.bad { color: var(--red-ink); }
 
-/* ---------- progress: grey fill, moving black hairline -----------------
- * Structure: <div class="t-progress"><span style="width:N%"></span></div>
- * (or .progress/.metric bars in the CP theme — same look). The fill is
- * 50% grey; a black hairline rides its right edge so the boundary reads
- * even on tiny bars, where hatch/colour patterns turn to noise. */
-.t-progress {
-  height: 1rem; overflow: hidden;
-  border: 1px solid var(--ink-line);
-  background: var(--paper-raised);
-}
-.t-progress > span {
-  display: block; height: 100%;
-  background: #7f7f7f;                 /* 50% grey */
-  border-right: 2px solid var(--ink-strong);   /* the moving divider */
-  transition: width 0.4s steps(8);
-}
-/* CP markup keeps .progress (setup) and .metric .bar (app-bar) — same
-   look as the toolkit's .t-progress. */
+/* ---------- progress (CP markup) ---------------------------------------
+ * .progress (setup) and .metric .bar (app-bar) mirror the toolkit's
+ * .t-progress look; metric bars keep their narrow app-bar profile. */
 .progress, .metric .bar {
   height: 1rem; overflow: hidden;
   border: 1px solid var(--ink-line);
   background: var(--paper-raised);
 }
+.metric .bar { height: var(--sp-0); }
 .progress > span, .metric .bar > span {
   display: block; height: 100%;
   background: #7f7f7f;
@@ -450,7 +436,7 @@ button.gear { background: none; border: 0; font: inherit; cursor: pointer; }
   display: flex; flex-wrap: wrap; gap: var(--sp-1); justify-content: flex-end;
   margin-top: var(--sp-2);
 }
-.dialog-actions .btn { margin-top: 0; width: auto; padding: 0.4rem 1ch; font-size: var(--fs-2); }
+.dialog-actions .btn { margin-top: 0; width: auto; }   /* size comes from the toolkit */
 .btn.danger { color: var(--red-ink); }
 html.dialog-open body { overflow: hidden; }
 .dialog-scroll { max-height: 38vh; overflow-y: auto; margin: 0 0 0.25rem; }
@@ -522,8 +508,7 @@ td.col-email { color: var(--ink-faint); }
                       margin: var(--sp-0) 0 0; }
 .module-actions { display: flex; gap: var(--sp-1); flex-wrap: wrap;
                   margin-top: var(--sp-1); }
-.module-actions .btn { width: auto; margin-top: 0; padding: 0.3rem 1ch;
-                       font-size: 0.95rem; align-self: start; }
+.module-actions .btn { margin-top: 0; align-self: start; }
 .module-settings { display: grid; gap: var(--sp-1); margin-top: var(--sp-1); }
 .module-settings label {
   display: grid; grid-template-columns: minmax(7rem, 40%) minmax(0, 1fr);
@@ -535,8 +520,7 @@ td.col-email { color: var(--ink-faint); }
 .module-settings select {
   width: 100%; box-sizing: border-box; padding: 0.4rem 0.55rem;
 }
-.module-settings .btn { width: auto; margin-top: 0; align-self: start;
-                        padding: 0.3rem 1ch; font-size: 0.95rem; }
+.module-settings .btn { width: auto; margin-top: 0; align-self: start; }
 
 /* --- gateway not-ready page (scoped) -------------------------------------------------
  * Same invariants as before: unscoped rules here would restyle every portal

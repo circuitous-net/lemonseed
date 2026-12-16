@@ -3011,8 +3011,8 @@ def page_shell(snap: dict[str, Any], *, view: str = "chat") -> bytes:
 <div class="frame-wrap">
 <div class="frame-fallback {landing_class}" id="chat-fallback">
   <div class="landing" id="landing-card">
-    <h2 id="landing-title">Getting Ready</h2>
-    <p id="landing-lede">Preparing this appliance…</p>
+    <h2>Large Language Model</h2>
+    <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
     <p class="status-line wait" id="landing-status">Starting…</p>
     <div id="landing-picker" hidden>
       <div id="landing-cards" class="model-cards"></div>
@@ -3309,13 +3309,11 @@ async function refreshStatus() {{
       pickerEl.hidden = false;
       loadLandingPicker();
     }}
-    const copy = landingCopy(chat, owui);
-    const title = document.getElementById('landing-title');
-    const lede = document.getElementById('landing-lede');
+    // The static heading/lede above the picker ARE the copy for this
+    // state; only the status line changes per poll (download task text).
     const status = document.getElementById('landing-status');
-    if (title) title.textContent = copy.title;
-    if (lede) lede.textContent = copy.workflow;
-    if (status) {{
+    if (status && !pickerEl?.hidden) {{
+      const copy = landingCopy(chat, owui);
       status.textContent = copy.task;
       status.className = 'status-line ' + copy.cls;
       status.style.display = copy.task ? '' : 'none';
