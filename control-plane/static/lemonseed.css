@@ -544,7 +544,7 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 }
 .panel h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-1); }
 .panel h3.subhead {
-  margin: var(--sp-1) 0 var(--sp-0); font-size: 0.78rem; font-weight: bold;
+  margin: var(--sp-1) 0 var(--sp-0); font-size: 0.88rem; font-weight: bold;
 }
 .panel h3.subhead:first-of-type { margin-top: var(--sp-0); }
 
@@ -552,7 +552,9 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 .row { display: flex; justify-content: space-between; gap: var(--sp-2);
        padding: var(--sp-1) 0; align-items: baseline; }
 .row + .row { border-top: 1px solid var(--line-soft); }
-.name { color: var(--ink-faint); font-size: 0.92rem; }
+/* Labels sit one notch under the value, not two — a tiny lowercase
+   label next to an uppercase value read as a font mismatch (M12 review). */
+.name { color: var(--ink-faint); font-size: var(--fs-1); }
 .state {
   font-family: var(--font-display);
   letter-spacing: 0.12em; text-transform: uppercase;
@@ -561,32 +563,34 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 .state.wait { color: var(--stamp-wait); }
 .state.bad { color: var(--red-ink); }
 
-/* --- progress: inked bar with a hatched fill ---------------------------
-   Markup stays the server-rendered width% span; the hatch reads as
-   typewriter shading without any JS. */
-.progress {
+/* ---------- progress: grey fill, moving black hairline -----------------
+ * Structure: <div class="t-progress"><span style="width:N%"></span></div>
+ * (or .progress/.metric bars in the CP theme — same look). The fill is
+ * 50% grey; a black hairline rides its right edge so the boundary reads
+ * even on tiny bars, where hatch/colour patterns turn to noise. */
+.t-progress {
   height: 1rem; overflow: hidden;
   border: 1px solid var(--ink-line);
   background: var(--paper-raised);
-  margin: var(--sp-1) 0 var(--sp-0);
 }
-.progress > span {
+.t-progress > span {
   display: block; height: 100%;
-  background: repeating-linear-gradient(
-    -55deg,
-    var(--pencil) 0 3px, transparent 3px 7px);
-  border-right: 2px solid var(--ink-line);
+  background: #7f7f7f;                 /* 50% grey */
+  border-right: 2px solid var(--ink-strong);   /* the moving divider */
   transition: width 0.4s steps(8);
 }
-.metric .bar {
-  height: var(--sp-1); border: 1px solid var(--ink-line);
-  border-radius: 0; background: var(--paper-raised); overflow: hidden;
+/* CP markup keeps .progress (setup) and .metric .bar (app-bar) — same
+   look as the toolkit's .t-progress. */
+.progress, .metric .bar {
+  height: 1rem; overflow: hidden;
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
 }
-.metric .bar > span {
+.progress > span, .metric .bar > span {
   display: block; height: 100%;
-  background: repeating-linear-gradient(
-    -55deg, var(--pencil) 0 2px, transparent 2px 5px);
-  transition: width 0.35s steps(6);
+  background: #7f7f7f;
+  border-right: 2px solid var(--ink-strong);
+  transition: width 0.4s steps(8);
 }
 
 details { margin-top: var(--sp-2); }
@@ -595,7 +599,7 @@ summary { color: var(--ink-faint); cursor: pointer; font-family: var(--font-disp
 /* --- forms on the rule line ------------------------------------------- */
 label {
   display: block; margin: var(--sp-1) 0 var(--sp-0);
-  color: var(--ink-faint); font-size: 0.85rem;
+  color: var(--ink-faint); font-size: 0.9rem;
   font-family: var(--font-body);
   letter-spacing: 0.08em; text-transform: uppercase;
 }
@@ -633,26 +637,22 @@ input:focus-visible, select:focus-visible {
 .err { color: var(--red-ink); }
 .okmsg { color: var(--stamp-ok); }
 
-/* --- full-screen pages: nominal width --------------------------------
-   A wide monitor must not stretch the login card, the first-boot picker
-   or any other full-bleed page. 1000px is the appliance's nominal
-   reading width; everything centers inside it. */
-.app-shell, .login-page {
-  max-width: 1000px;
+/* --- full-screen pages: top bar full-bleed, content capped ----------
+   The app-bar spans the monitor; everything inside the shell (panels,
+   landing picker, dialogs) centers and soft-caps at 1000px so boxes
+   don't stretch on large monitors. */
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.settings-app, .landing, .frame-fallback > * {
+  max-width: 62.5rem;
   margin-left: auto; margin-right: auto;
 }
-@media (min-width: 1052px) {
-  /* keep a visible paper margin either side of the shell edge */
-  .app-shell { border-left: 1.5px solid var(--ink-line);
-               border-right: 1.5px solid var(--ink-line); }
+.login-page {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  padding: var(--sp-2);
 }
-
-/* --- app shell & bar ----------------------------------------------------- */
-.app-shell {
-  margin: 0; padding: 0; min-height: 100vh;
-  display: flex; flex-direction: column;
-}
-.login-card { width: 100%; }
+.login-card { width: 100%; max-width: 34rem; text-align: left;
+              padding: var(--sp-4) var(--sp-3); }
+.login-card h1, .login-card .lede { text-align: center; }
 .app-bar {
   display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
   padding: var(--sp-1) var(--sp-2);
@@ -708,12 +708,8 @@ input:focus-visible, select:focus-visible {
 .frame-fallback.hidden { display: none; }
 
 /* --- login & landing ------------------------------------------------------ */
-.login-page {
-  min-height: 100vh; display: flex; align-items: center; justify-content: center;
-  padding: var(--sp-2);
-}
+.login-card h1 { font-size: 1.75rem; }
 .login-card .brand-logo { width: 3.25rem; height: 3.25rem; margin: 0 auto var(--sp-1); }
-.login-card h1 { font-size: 1.75rem; text-align: center; }
 .login-card .lede { margin-bottom: var(--sp-1); text-align: center; }
 .login-card .field { text-align: left; }
 .login-error { color: var(--red-ink); margin: var(--sp-1) 0 0;
@@ -776,8 +772,8 @@ input:focus-visible, select:focus-visible {
 .model-card-score, .model-card-size {
   color: var(--ink-faint); font-size: 0.75rem; letter-spacing: 0.04em;
 }
-.model-card-desc { color: var(--ink-faint); font-size: 0.85rem;
-                   line-height: 1.4; margin: 0; }
+.model-card-desc { color: var(--ink-faint); font-size: 0.92rem;
+                   line-height: 1.45; margin: 0; }
 .model-legend {
   display: grid; grid-template-columns: auto 1fr;
   gap: var(--sp-0) var(--sp-2); align-items: start;
@@ -795,7 +791,7 @@ input:focus-visible, select:focus-visible {
 .owui-strip[hidden] { display: none; }
 .owui-pill {
   border: 1px solid var(--line-soft); padding: var(--sp-0) var(--sp-1);
-  font-size: 0.78rem; color: var(--ink-faint); white-space: nowrap;
+  font-size: 0.88rem; color: var(--ink-faint); white-space: nowrap;
 }
 .owui-pill b { color: var(--ink-strong); }
 .owui-pill.bad { border-color: var(--red-ink); color: var(--red-ink); }
@@ -815,7 +811,7 @@ input:focus-visible, select:focus-visible {
 .owui-actions button[disabled] { opacity: 0.45; cursor: not-allowed; }
 .owui-actions svg { flex: 0 0 auto; }
 .owui-hint {
-  color: var(--ink-faint); font-size: 0.8rem; margin: var(--sp-0) 0 0;
+  color: var(--ink-faint); font-size: 0.9rem; margin: var(--sp-0) 0 0;
   line-height: 1.5;
 }
 .owui-status {
@@ -836,7 +832,7 @@ input:focus-visible, select:focus-visible {
 
 /* --- accounts ------------------------------------------------------------------ */
 .acct-sub {
-  display: block; color: var(--ink-faint); font-size: 0.78rem;
+  display: block; color: var(--ink-faint); font-size: 0.85rem;
   margin-top: var(--sp-0);
 }
 .otp-code {
@@ -946,7 +942,7 @@ table.grid th, table.grid td {
   font-size: 0.92rem; vertical-align: top;
 }
 table.grid th {
-  color: var(--ink-faint); font-size: 0.72rem;
+  color: var(--ink-faint); font-size: 0.8rem;
   letter-spacing: 0.08em; text-transform: uppercase;
   font-family: var(--font-body);
 }
@@ -994,12 +990,12 @@ td.col-email { color: var(--ink-faint); }
 .module-card-head { display: flex; align-items: baseline; gap: 0.6rem; }
 .module-card-name { font-weight: bold; font-size: 0.95rem; }
 .module-card-state {
-  margin-left: auto; font-size: 0.78rem; color: var(--ink-faint); white-space: nowrap;
+  margin-left: auto; font-size: 0.88rem; color: var(--ink-faint); white-space: nowrap;
 }
 .module-card-state.bad { color: var(--red-ink); }
-.module-card-desc { color: var(--ink-faint); font-size: 0.85rem;
+.module-card-desc { color: var(--ink-faint); font-size: 0.92rem;
                     line-height: 1.45; margin: var(--sp-0) 0 0; }
-.module-card-status { color: var(--ink-faint); font-size: 0.78rem;
+.module-card-status { color: var(--ink-faint); font-size: 0.85rem;
                       margin: var(--sp-0) 0 0; }
 .module-actions { display: flex; gap: var(--sp-1); flex-wrap: wrap;
                   margin-top: var(--sp-1); }
@@ -1043,11 +1039,13 @@ td.col-email { color: var(--ink-faint); }
 }
 .cp-down .dot.ready { background: var(--stamp-ok); animation: none; }
 .cp-down button {
-  margin-top: var(--sp-2); padding: 0.4rem 1ch; border: none;
+  margin-top: var(--sp-2); padding: 0.4rem 1ch;
+  border: 1px solid var(--ink-line);
   background: transparent; color: var(--pencil);
   font-family: var(--font-display); font-size: var(--fs-2); cursor: pointer;
 }
-.cp-down button::before { content: "[ "; }
-.cp-down button::after { content: " ]"; }
+.cp-down button:hover {
+  border-color: var(--pencil); background: transparent;
+}
 .cp-down .hint { margin: var(--sp-2) 0 0; font-size: 0.8rem; color: var(--ink-faint); }
 @keyframes pulse { 0%,100% { opacity: 0.35 } 50% { opacity: 1 } }

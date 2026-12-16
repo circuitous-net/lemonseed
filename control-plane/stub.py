@@ -3300,45 +3300,25 @@ async function refreshStatus() {{
     const policyOk = !!(owui.owui_policy && owui.owui_policy.ok === true);
     const modelReady = chat.state === 'ready';
     // Inline model picker on the first-login landing. After a pick is
-    // accepted we HOLD it (M12 UI review): hide-on-poll made the click
-    // read as dead, so keep the chosen card highlighted for a beat.
+    // accepted the picker STAYS VISIBLE (M12 UI review): the chosen
+    // card's progress track carries the download, and when the model is
+    // ready ensureChatLoaded swaps the OWUI frame in over this fallback.
     const pickerEl = document.getElementById('landing-picker');
-    let holdPicker = false;
-    if (pickerEl) {{
-      const awaiting = chat.state === 'awaiting-choice';
-      if (awaiting && pickerEl.hidden) {{
-        window.__landingHoldShown = false;
-        pickerEl.hidden = false;
-        loadLandingPicker();
-      }} else if (!awaiting && !pickerEl.hidden &&
-                 pickerEl.classList.contains('accepted-hold')) {{
-        holdPicker = true;
-        if (!window.__landingHoldShown) {{
-          window.__landingHoldShown = true;
-          const head = document.getElementById('landing-title');
-          const sub = document.getElementById('landing-lede');
-          const st = document.getElementById('landing-status');
-          if (head) head.textContent = 'Model chosen';
-          if (sub) sub.textContent = 'Lemonseed is preparing it now.';
-          if (st) st.style.display = 'none';
-        }}
-        setTimeout(function () {{ pickerEl.hidden = true; }}, 3000);
-      }} else if (!awaiting && !pickerEl.hidden) {{
-        pickerEl.hidden = true;
-      }}
+    if (pickerEl && (chat.state || 'idle') === 'awaiting-choice' &&
+        pickerEl.hidden) {{
+      pickerEl.hidden = false;
+      loadLandingPicker();
     }}
     const copy = landingCopy(chat, owui);
     const title = document.getElementById('landing-title');
     const lede = document.getElementById('landing-lede');
     const status = document.getElementById('landing-status');
-    if (!holdPicker) {{
-      if (title) title.textContent = copy.title;
-      if (lede) lede.textContent = copy.workflow;
-      if (status) {{
-        status.textContent = copy.task;
-        status.className = 'status-line ' + copy.cls;
-        status.style.display = copy.task ? '' : 'none';
-      }}
+    if (title) title.textContent = copy.title;
+    if (lede) lede.textContent = copy.workflow;
+    if (status) {{
+      status.textContent = copy.task;
+      status.className = 'status-line ' + copy.cls;
+      status.style.display = copy.task ? '' : 'none';
     }}
     if (owuiResetting(owui)) retireChatFrame();
     if (ui === 'ready' && httpReady && modelReady && policyOk && await gatewayReachable()) {{
