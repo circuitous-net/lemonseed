@@ -126,7 +126,7 @@ ol.typed li::marker { font-weight: bold; }
   border: 1px solid var(--ink-line);
   background: var(--paper-raised);
   cursor: pointer;
-  font-family: var(--font-display); font-size: var(--fs-2);
+  font-family: var(--font-display); font-size: inherit;
   color: var(--pencil); text-align: center;
 }
 .btn.block { display: block; width: 100%; }
@@ -178,7 +178,7 @@ ol.typed li::marker { font-weight: bold; }
 }
 .t-progress > span {
   display: block; height: 100%;
-  background: #7f7f7f;                 /* 50% grey */
+  background: var(--bar-fill);           /* 50% grey */
   border-right: 2px solid var(--ink-strong);   /* the moving divider */
   transition: width 0.4s steps(8);
 }

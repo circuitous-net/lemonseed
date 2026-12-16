@@ -26,6 +26,7 @@
 
   /* --- fills --------------------------------------------------- */
   --hl-bg: #ffffa0;            /* highlighter yellow (inline code) */
+  --bar-fill: #7f7f7f;         /* 50% graphite: every progress/meter fill */
   --bar-odd: #e2f0d9;          /* greenbar table stripes */
   --bar-even: #fafde8;
   --field-line: var(--ink-line);

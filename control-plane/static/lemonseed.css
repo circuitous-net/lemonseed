@@ -44,6 +44,7 @@
 
   /* --- fills --------------------------------------------------- */
   --hl-bg: #ffffa0;            /* highlighter yellow (inline code) */
+  --bar-fill: #7f7f7f;         /* 50% graphite: every progress/meter fill */
   --bar-odd: #e2f0d9;          /* greenbar table stripes */
   --bar-even: #fafde8;
   --field-line: var(--ink-line);
@@ -331,7 +332,7 @@ ol.typed li::marker { font-weight: bold; }
   border: 1px solid var(--ink-line);
   background: var(--paper-raised);
   cursor: pointer;
-  font-family: var(--font-display); font-size: var(--fs-2);
+  font-family: var(--font-display); font-size: inherit;
   color: var(--pencil); text-align: center;
 }
 .btn.block { display: block; width: 100%; }
@@ -383,7 +384,7 @@ ol.typed li::marker { font-weight: bold; }
 }
 .t-progress > span {
   display: block; height: 100%;
-  background: #7f7f7f;                 /* 50% grey */
+  background: var(--bar-fill);           /* 50% grey */
   border-right: 2px solid var(--ink-strong);   /* the moving divider */
   transition: width 0.4s steps(8);
 }
@@ -599,7 +600,7 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 .metric .bar { height: var(--sp-0); }
 .progress > span, .metric .bar > span {
   display: block; height: 100%;
-  background: #7f7f7f;
+  background: var(--bar-fill);
   border-right: 2px solid var(--ink-strong);
   transition: width 0.4s steps(8);
 }
@@ -695,7 +696,10 @@ input:focus-visible, select:focus-visible {
 .app-bar a:hover { color: var(--pencil); }
 
 .frame-wrap iframe.hidden { visibility: hidden; pointer-events: none; z-index: 0; }
-.frame-wrap { flex: 1; min-height: 0; position: relative; background: var(--paper); }
+/* The wrap itself stays transparent so the body's paper tile shows
+   through on every page (M12 review) — a flat fill here silenced the
+   texture on /profile and any other frame-wrap consumer. */
+.frame-wrap { flex: 1; min-height: 0; position: relative; }
 .frame-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: 1; }
 .frame-fallback {
   position: absolute; inset: 0; display: flex; align-items: center;
@@ -753,8 +757,7 @@ input:focus-visible, select:focus-visible {
 }
 .model-card .card-progress > span {
   display: block; height: 100%; width: 0%;
-  background: repeating-linear-gradient(
-    -55deg, var(--pencil) 0 2px, transparent 2px 5px);
+  background: var(--bar-fill);
   transition: width 0.35s ease;
 }
 .model-card.downloading { cursor: progress; }

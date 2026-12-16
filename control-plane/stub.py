@@ -3065,7 +3065,6 @@ function landingCopy(chat, owui) {{
       title: 'Rebooting',
       workflow: 'Rebooting',
       task: 'The appliance is rebooting — this page will reconnect automatically…',
-      task: 'The appliance is rebooting — this page will reconnect automatically…',
       cls: 'wait',
     }};
   }}
@@ -3304,13 +3303,22 @@ async function refreshStatus() {{
       loadLandingPicker();
     }}
     // The static heading/lede above the picker ARE the copy for this
-    // state; only the status line changes per poll (download task text).
+    // state; while the picker shows, the chosen card + its progress
+    // track carry the state.
     const status = document.getElementById('landing-status');
     if (status && !pickerEl?.hidden) {{
       const copy = landingCopy(chat, owui);
-      status.textContent = copy.task;
-      status.className = 'status-line ' + copy.cls;
-      status.style.display = copy.task ? '' : 'none';
+      // A plain 'preparing' is carried by the card's progress track:
+      // writing copy.task here put "Downloading <model>… N%" ABOVE the
+      // picker's own heading (M12 review). Errors and other states keep
+      // their line.
+      if ((chat.state || 'idle') === 'preparing') {{
+        status.style.display = 'none';
+      }} else {{
+        status.textContent = copy.task;
+        status.className = 'status-line ' + copy.cls;
+        status.style.display = copy.task ? '' : 'none';
+      }}
     }}
     if (owuiResetting(owui)) retireChatFrame();
     if (ui === 'ready' && httpReady && modelReady && policyOk && await gatewayReachable()) {{

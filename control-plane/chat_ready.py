@@ -990,7 +990,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                 write_chat_ready(
                     _progress_payload(
                         state="preparing",
-                        progress=min(70, 20 + max(0, min(100, pct)) // 2),
+                        progress=max(0, min(100, pct)),
                         message=f"Downloading {friendly}… {pct}%",
                         workflow=workflow,
                         task=step_task,
@@ -1040,7 +1040,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             write_chat_ready(
                 _progress_payload(
                     state="preparing",
-                    progress=75,
+                    progress=100,
                     message=f"Loading {friendly} onto the GPU…",
                     workflow=workflow,
                     task=f"Loading {model_id} onto the GPU",
@@ -1159,7 +1159,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             write_chat_ready(
                 _progress_payload(
                     state="preparing",
-                    progress=90,
+                    progress=100,
                     message=f"Verifying {friendly}…",
                     workflow=workflow,
                     task=f"Verifying {model_id}",
