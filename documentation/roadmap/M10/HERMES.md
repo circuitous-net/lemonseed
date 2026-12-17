@@ -201,4 +201,4 @@ On profile delete / key rotate: registry update → regenerate; rotation takes e
 * **Control-plane endpoint:** does the appliance already expose a profile-registry HTTP API, or do we add a tiny one? (The `AuthorizedKeysCommand` script assumes yes.)
 * **Sync policy:** keep default skill/cache sync (needed for file tools on a real remote) or adopt `terminal.ssh_sync_files: false` + explicit workspace mounting if it's stable in our pinned release? Leans: keep default at first, revisit when the opt-out ships.
 * **Loopback policy for work-team deployments:** document-and-accept, or default long-running services to Unix sockets in appliance SOUL/guidance templates? (Leans: guidance templates + document.)
-
+* **Memory and context provider:** review and test alternates to the classic flat-file MEMORY.md and USER.md system in Hermes; we may want to ship a better platform (e.g. Hindsight) if the license is compatible.
