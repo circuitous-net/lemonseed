@@ -167,13 +167,19 @@ class ModulesTests(unittest.TestCase):
         self.assertEqual(modules._other_port(18081), 18080)
 
     def test_owui_image_default_is_pinned_release(self) -> None:
-        """Module images must pin a stable tag, not floating :latest/:main."""
+        """Module images must pin a stable tag, not floating :latest/:main.
+
+        The expected tag reads from container-images.json (the single source
+        of truth), so a pin bump cannot leave this assertion asserting a
+        stale version.
+        """
         image = modules.OWUI_IMAGE_DEFAULT
+        pinned_tag = image_pins.tag_ref(modules.OWUI_IMAGE_KEY)
+        self.assertEqual(image, pinned_tag)
         self.assertTrue(
             image.startswith("ghcr.io/open-webui/open-webui:v"),
             f"unexpected image registry/name: {image}",
         )
-        self.assertIn(":v0.11.", image)
         self.assertNotIn(":latest", image)
         self.assertNotIn(":main", image)
         # Default runtime pin matches the documented default unless overridden.

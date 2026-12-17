@@ -6,8 +6,8 @@
   },
   "open_webui": {
     "name": "ghcr.io/open-webui/open-webui",
-    "tag": "v0.11.0",
-    "digest": "sha256:72c0ba641ba75e7aa52655cb242570906ececd09b1140fb736483038a22b3228"
+    "tag": "v0.14.0",
+    "digest": "sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10"
   },
   "postgres": {
     "name": "pgvector/pgvector",

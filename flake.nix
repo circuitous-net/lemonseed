@@ -72,7 +72,7 @@
           imageName = imagePins.open_webui.name;
           imageDigest = imagePins.open_webui.digest;
           finalImageTag = imagePins.open_webui.tag;
-          hash = "sha256-dDz7zdzDbuLB81rQm0yeFQFsn1uhLuinoRMTM5UZExI=";
+          hash = "sha256-PATS5EHG3J0FCNwCKLddiBLfk9krwhbe92NlRwxBq/k=";
         };
       in
       {

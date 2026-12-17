@@ -57,6 +57,7 @@ HASH_FILES = {
 # --check never touch the network.
 RELEASE_TRACKED = {
     "litellm": "BerriAI/litellm",
+    "open_webui": "open-webui/open-webui",
 }
 
 Resolver = Callable[[str], str]

@@ -378,10 +378,15 @@ _BOOTSTRAP_ENV_KEYS = (
     "OFFLINE_MODE",
     "WEBUI_NAME",
     "ENABLE_VERSION_UPDATE_CHECK",
+    # Instance defaults for Settings > Preferences (M13): the first-login
+    # "what's new" modal and update toasts are noise on a managed appliance.
+    # Starting values only — users can still override them per account.
+    # https://docs.openwebui.com/features/administration/interface-defaults/
+    "DEFAULT_INTERFACE_SETTINGS",
 )
 
 _ENV_GEN_KEY = "LEMONSEED_OWUI_ENV_GEN"
-_ENV_GEN_VALUE = "2"
+_ENV_GEN_VALUE = "3"
 
 # The docker --env-file key set: bootstrap keys + the env-generation marker.
 # (The module credential store intentionally holds more: OPENAI_API_KEY and
@@ -449,6 +454,10 @@ def enrich_open_webui_secrets() -> dict[str, str]:
         "WEBUI_NAME": "Lemonseed",
         "OFFLINE_MODE": "True",
         "ENABLE_VERSION_UPDATE_CHECK": "False",
+        # Instance defaults: no update toasts, no "What's New" modal on login.
+        "DEFAULT_INTERFACE_SETTINGS": json.dumps(
+            {"showUpdateToast": False, "showChangelog": False}
+        ),
         # Secret *storage* only (policy resolver + lemond consumers read it
         # here); _write_container_env keeps it out of the OWUI environment.
         "OPENAI_API_KEY": lemonade_api_key() or existing.get("OPENAI_API_KEY", ""),
