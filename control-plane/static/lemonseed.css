@@ -296,7 +296,9 @@ ol.typed li::marker { font-weight: bold; }
 .panel {
   position: relative;
   background: var(--paper-raised);
-  padding: var(--sp-2) var(--sp-3);
+  /* Vertical air is built in here ONCE (M12 review): panels, dialogs and
+     rows all breathe without each page adding padding by hand. */
+  padding: var(--sp-4) var(--sp-3);
   margin: var(--sp-3) 0;
   --pen: var(--ink-line);
 }
@@ -568,7 +570,7 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
   color: var(--heading);
   letter-spacing: 0.08em; text-transform: uppercase;
 }
-.panel h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-1); }
+.panel h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-1); }
 .panel h3.subhead {
   margin: var(--sp-1) 0 var(--sp-0); font-size: 0.88rem; font-weight: bold;
 }
@@ -576,7 +578,7 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
 
 /* --- status rows ------------------------------------------------------ */
 .row { display: flex; justify-content: space-between; gap: var(--sp-2);
-       padding: var(--sp-1) 0; align-items: baseline; }
+       padding: var(--sp-2) 0; align-items: baseline; }
 .row + .row { border-top: 1px solid var(--line-soft); }
 /* Labels sit one notch under the value, not two — a tiny lowercase
    label next to an uppercase value read as a font mismatch (M12 review). */
@@ -738,7 +740,7 @@ input:focus-visible, select:focus-visible {
 }
 .model-card:hover { background: rgba(43, 42, 38, 0.05); }
 .model-card.selected { background: var(--bar-odd);
-  box-shadow: inset 3px 0 0 var(--pencil); }
+  box-shadow: inset 3px 0 0 var(--stamp-ok); }   /* selected = dark green, like a picked greenbar row */
 .model-card.unfit { opacity: 0.55; cursor: not-allowed; }
 .model-card.pending { animation: model-pending 1.4s ease-in-out infinite; }
 @keyframes model-pending {
@@ -890,7 +892,9 @@ button.gear { background: none; border: 0; font: inherit; cursor: pointer; }
 .rail-item[aria-selected="true"] {
   color: var(--heading); font-weight: bold;
   background: var(--bar-odd);
-  box-shadow: inset 3px 0 0 var(--pencil);
+  /* Selected rail item = dark green, matching .model-card.selected —
+     both are "this is the chosen row" in a greenbar table (M12 review). */
+  box-shadow: inset 3px 0 0 var(--stamp-ok);
 }
 .rail-item svg { display: block; flex: 0 0 auto; }
 .settings-panes { min-width: 0; }
@@ -915,7 +919,7 @@ button.gear { background: none; border: 0; font: inherit; cursor: pointer; }
   padding: clamp(0.75rem, 4vh, 3rem) var(--sp-1);
   background: rgba(43, 42, 38, 0.55); overflow-y: auto;
 }
-.dialog { width: 100%; max-width: 32rem; padding: var(--sp-2) var(--sp-2) var(--sp-2); }
+.dialog { width: 100%; max-width: 32rem; padding: var(--sp-3); }
 .dialog h2 {
   margin: 0 0 var(--sp-1); font-size: var(--fs-3);
   color: var(--heading); text-transform: none;

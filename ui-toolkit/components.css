@@ -90,7 +90,9 @@ ol.typed li::marker { font-weight: bold; }
 .panel {
   position: relative;
   background: var(--paper-raised);
-  padding: var(--sp-2) var(--sp-3);
+  /* Vertical air is built in here ONCE (M12 review): panels, dialogs and
+     rows all breathe without each page adding padding by hand. */
+  padding: var(--sp-4) var(--sp-3);
   margin: var(--sp-3) 0;
   --pen: var(--ink-line);
 }

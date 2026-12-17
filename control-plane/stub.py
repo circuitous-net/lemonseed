@@ -3259,6 +3259,28 @@ async function loadLandingPicker() {{ await landingPicker.load(); }}
 
 async function chooseLandingFamily(family) {{ await landingPicker.choose(family); }}
 
+// First-boot download progress: the shared card track needs fresh server
+// truth on a cadence, exactly like the settings pane's pollCardProgress.
+// The landing never had one — its only live element was the status line,
+// so hiding that (round 6) left NO bar at all (M12 review round 7).
+let _landingCardsPoll = null;
+async function pollLandingCards() {{
+  const pickerNow = document.getElementById('landing-picker');
+  if (!pickerNow || pickerNow.hidden) return;
+  try {{
+    const res = await portalFetch('/_lemonseed/api/models');
+    if (!res.ok) return;
+    const data = await res.json();
+    landingPicker.applyStates(data.plan, data.download || {{}});
+  }} catch (_err) {{}}
+}}
+if (!_landingCardsPoll) {{
+  _landingCardsPoll = setInterval(pollLandingCards, 3000);
+}}
+document.addEventListener('visibilitychange', () => {{
+  if (!document.hidden) pollLandingCards();
+}});
+
 async function refreshStatus() {{
   try {{
     // /api/system is the gated full snapshot. /api/status is the open subset
