@@ -50,11 +50,15 @@ CONFIG_PATH = DATA_ROOT / "config.yaml"
 APPLIED_HASH_PATH = DATA_ROOT / "config.sha256"
 MASTER_KEY_PATH = DATA_ROOT / "master-key"
 
-# The two manifest-owned model entities. The OWUI model definitions in
-# owui-policy.json wrap these names via base_model_id — keep the two files in
-# sync (test_litellm.py asserts the policy matches these constants).
-ENTITY_PLAIN = "Lemonseed AI"
-ENTITY_FILTERED = "Lemonseed AI with Content Filters"
+# The two manifest-owned model entities. LiteLLM serves these names as
+# `model_name`; the OWUI model definitions in owui-policy.json are
+# override-style rows whose id MUST equal these names (OWUI merges the row
+# into the connection model by id), and v0.12+ additionally requires row ids
+# to match ^\S+$ — so entity names are slugs and the human-readable display
+# names live in owui-policy.json's definition `name` fields. Keep the two
+# files in sync (test_litellm.py asserts the policy matches these constants).
+ENTITY_PLAIN = "lemonseed-ai"
+ENTITY_FILTERED = "lemonseed-ai-with-content-filters"
 GUARDRAIL_NAME = "lemonseed-harmful-child-safety"
 GUARDRAIL_ID = "litellm_content_filter"
 GUARDRAIL_CATEGORY = "harmful_child_safety"

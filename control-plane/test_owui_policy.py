@@ -242,7 +242,7 @@ class TestManifest(unittest.TestCase):
         definitions = load_real_manifest().entities["models"].config["definitions"]
         self.assertEqual(
             sorted(definitions),
-            ["Lemonseed AI", "Lemonseed AI with Content Filters"],
+            ["lemonseed-ai", "lemonseed-ai-with-content-filters"],
         )
         self.assertTrue(
             all(d["base_model_id"] is None for d in definitions.values())
@@ -1078,11 +1078,11 @@ class TestPlanner(unittest.TestCase):
 
         def _routing_spec() -> owui_policy.EntitySpec:
             return models_spec(
-                own_ids=["Lemonseed AI", "Lemonseed AI with Content Filters"],
+                own_ids=["lemonseed-ai", "lemonseed-ai-with-content-filters"],
                 definitions={
-                    "Lemonseed AI": {"id": "Lemonseed AI", "name": "Lemonseed AI"},
-                    "Lemonseed AI with Content Filters": {
-                        "id": "Lemonseed AI with Content Filters",
+                    "lemonseed-ai": {"id": "lemonseed-ai", "name": "Lemonseed AI"},
+                    "lemonseed-ai-with-content-filters": {
+                        "id": "lemonseed-ai-with-content-filters",
                         "name": "Lemonseed AI with Content Filters",
                     },
                 },
@@ -1100,8 +1100,8 @@ class TestPlanner(unittest.TestCase):
         ])
         handler = owui_policy.ENTITY_KINDS["models"]
         desired = handler.desired(_routing_spec(), ctx)
-        plain = desired["Lemonseed AI"]["access_grants"]
-        filtered = desired["Lemonseed AI with Content Filters"]["access_grants"]
+        plain = desired["lemonseed-ai"]["access_grants"]
+        filtered = desired["lemonseed-ai-with-content-filters"]["access_grants"]
         self.assertEqual(
             [g["principal_id"] for g in plain], ["u-admin", "u-mum"],
         )
@@ -1693,11 +1693,11 @@ class TestReconcile(unittest.TestCase):
         # created as override rows sharing the LiteLLM entity ids.
         self.assertEqual(fake.model_deletes, ["uuid-k"])
         self.assertEqual(sorted(fake.model_creates),
-                         ["Lemonseed AI", "Lemonseed AI with Content Filters"])
+                         ["lemonseed-ai", "lemonseed-ai-with-content-filters"])
         by_model_id = {m["id"]: m for m in fake.models}
-        self.assertIsNone(by_model_id["Lemonseed AI"]["base_model_id"])
+        self.assertIsNone(by_model_id["lemonseed-ai"]["base_model_id"])
         self.assertIsNone(
-            by_model_id["Lemonseed AI with Content Filters"]["base_model_id"]
+            by_model_id["lemonseed-ai-with-content-filters"]["base_model_id"]
         )
         # LKG written from a fresh export on the ok run; timestamp surfaces.
         self.assertEqual(len(self.lkg_writes), 1)

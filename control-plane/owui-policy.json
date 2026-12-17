@@ -266,20 +266,20 @@
     "models": {
       "mode": "selective_management",
       "own_by": "id",
-      "own_ids": ["Lemonseed AI", "Lemonseed AI with Content Filters"],
+      "own_ids": ["lemonseed-ai", "lemonseed-ai-with-content-filters"],
       "reserved_name_regex": "^Lemonseed.*$",
       "ensure_public": true,
       "child_routing": true,
       "definitions": {
-        "Lemonseed AI": {
-          "id": "Lemonseed AI",
+        "lemonseed-ai": {
+          "id": "lemonseed-ai",
           "name": "Lemonseed AI",
           "base_model_id": null,
           "meta": { "toolIds": ["server:mcp:lemonseed-tools"] },
           "params": { "function_calling": "default" }
         },
-        "Lemonseed AI with Content Filters": {
-          "id": "Lemonseed AI with Content Filters",
+        "lemonseed-ai-with-content-filters": {
+          "id": "lemonseed-ai-with-content-filters",
           "name": "Lemonseed AI with Content Filters",
           "base_model_id": null,
           "meta": { "toolIds": ["server:mcp:lemonseed-tools"] },

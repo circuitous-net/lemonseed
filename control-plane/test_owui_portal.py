@@ -340,7 +340,7 @@ class DriftOverlayTests(unittest.TestCase):
         models = entity_named(self.view, "models")
         self.assertEqual(models["mode"], "selective_management")
         self.assertEqual(models["own_ids"],
-                         ["Lemonseed AI", "Lemonseed AI with Content Filters"])
+                         ["lemonseed-ai", "lemonseed-ai-with-content-filters"])
         self.assertEqual(models["reserved_name_regex"], "^Lemonseed.*$")
         self.assertEqual(entity_named(self.view, "users")["scope"],
                          # D-18: a CP-side rename now converges, so name is a

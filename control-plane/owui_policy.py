@@ -847,12 +847,14 @@ def _has_public_read_grant(grants: Any) -> bool:
 class ModelsHandler:
     """OWUI admin models, owned by CP-chosen id (never server UUIDs).
 
-    Since M9 P1 the owned ids ARE the LiteLLM entity names (``Lemonseed AI``,
-    ``Lemonseed AI with Content Filters``), carried as *override-style* rows:
-    ``base_model_id`` is null and the id matches the connection model, so
-    OWUI's backend merges the row into the connection entry in place — one
-    picker entry per entity instead of two look-alikes. The rows are still
-    what makes the entities visible to non-admins, because OWUI's model
+    Since M9 P1 the owned ids ARE the LiteLLM entity names — slug form
+    (``lemonseed-ai``, ``lemonseed-ai-with-content-filters``) because OWUI
+    v0.12+ requires model-row ids to match ^\\S+$; display names stay in each
+    definition's ``name`` field. The rows are carried as *override-style*
+    rows: ``base_model_id`` is null and the id matches the connection model,
+    so OWUI's backend merges the row into the connection entry in place —
+    one picker entry per entity instead of two look-alikes. The rows are
+    still what makes the entities visible to non-admins, because OWUI's model
     filtering only shows models backed by a model row to members.
 
     Observation is the **union of two reads**, because v0.11.0 has no single
@@ -1001,7 +1003,7 @@ class ModelsHandler:
                 ]
 
             for model_id, definition in out.items():
-                is_filtered = "Content Filters" in model_id
+                is_filtered = "content-filters" in model_id
                 definition["access_grants"] = _grants(flagged if is_filtered else unflagged)
         return out
 
