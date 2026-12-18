@@ -71,6 +71,15 @@
 }
 .lede { color: var(--ink-faint); line-height: var(--lh-body); }
 
+/* Panel headings are labels, not page titles — base.css's h2 (3rem-scale)
+   is far too loud for "Target disk" or the install status line. */
+.panel h2 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-1);
+  letter-spacing: 0.06em;
+  color: var(--heading); font-weight: normal;
+}
+
 /* --- buttons & disks inherit the type system ------------------------
    UA stylesheets force their own font on <button> and <select>, which
    is how sans-serif crept into the disk list. Every control inherits. */

@@ -221,6 +221,12 @@ INDEX_HTML = """<!DOCTYPE html>
   <link rel="icon" type="image/png" href="/static/brand/lemon-32.png" sizes="32x32" />
   <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png" />
   <link rel="stylesheet" href="/static/installer.css" />
+  <!-- Load the display face early: the brand lockup must never be caught
+       rendering in the Courier fallback while the woff2 streams in. -->
+  <link rel="preload" href="/static/fonts/special-elite-latin.woff2"
+        as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/static/fonts/lmmono-regular.woff2"
+        as="font" type="font/woff2" crossorigin />
 </head>
 <body>
   <main class="shell">
