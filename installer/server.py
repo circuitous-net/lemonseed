@@ -220,7 +220,7 @@ INDEX_HTML = """<!DOCTYPE html>
   <link rel="icon" href="/static/brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="/static/brand/lemon-32.png" sizes="32x32" />
   <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png" />
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/installer.css" />
 </head>
 <body>
   <main class="shell">

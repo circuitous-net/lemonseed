@@ -1,0 +1,247 @@
+/* ============================================================
+   Lemonseed installer theme layer (hand-written).
+   Generated file = this + ui-toolkit/{tokens,base,components}.css,
+   concatenated by scripts/sync-installer-ui.sh into installer.css.
+
+   The old installer palette was a dark "Neon" skin that drifted
+   from the portal; every rule below maps the installer's class
+   names onto the shared typewriter-on-paper language instead.
+   Class names are the contract with server.py / app.js — do not
+   rename without grepping both.
+   ============================================================ */
+
+:root {
+  /* Legacy token names the installer rules were written against;
+     keep them pointing at toolkit values so a missed reference
+     degrades to the right colour instead of nothing. */
+  --bg0: var(--paper);
+  --bg1: var(--paper-raised);
+  --muted: var(--ink-faint);
+  --accent: var(--pencil);
+  --accent-ink: var(--paper-raised);
+  --line: var(--line-soft);
+  --radius: 0;                 /* the paper language has no rounding */
+  --font: var(--font-body);
+  --font-mono: var(--font-display);
+  --success: var(--stamp-ok);
+  --warn-bg: transparent;
+  --warn-ink: var(--red-ink);
+  --err: var(--red-ink);
+  --glow: none;
+
+  color-scheme: light;         /* form widgets must not paint dark */
+}
+
+::-webkit-scrollbar-thumb { background: var(--line-soft); }
+::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); }
+
+/* --- shell & brand -------------------------------------------------- */
+.shell {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: var(--sp-4) var(--sp-2) var(--sp-5);
+}
+
+.brand-mark, .brand .logo {
+  display: block; border-radius: 0; box-shadow: none;
+}
+.brand-mark { display: flex; align-items: center; gap: 0.65rem; }
+.brand .logo {
+  width: 3.25rem; height: 3.25rem;
+  margin: 0; object-fit: cover; flex-shrink: 0;
+}
+.brand .wordmark {
+  font-family: var(--font-display); font-weight: normal;
+  font-size: clamp(1.35rem, 5vw, 1.65rem);
+  letter-spacing: 0.14em; color: var(--heading);
+}
+.brand h1 {
+  margin: 0.55rem 0 0.4rem;
+  font-family: var(--font-display); font-weight: normal;
+  font-size: clamp(2rem, 8vw, 2.6rem);
+  letter-spacing: 0; color: var(--heading);
+}
+.lede { color: var(--ink-faint); line-height: var(--lh-body); }
+
+/* .panel geometry comes from the toolkit (drafted box). Keep the
+   installer's denser padding and its small-caps section heads. */
+.panel { padding: var(--sp-3) var(--sp-3) var(--sp-4); }
+.panel h2 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-0);
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-faint); font-weight: normal;
+}
+
+/* --- disk picker & mode rows ---------------------------------------- */
+.disks { display: grid; gap: var(--sp-2); }
+.disk {
+  position: relative;
+  display: grid; gap: 0.2rem; width: 100%; text-align: left;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+  color: inherit; cursor: pointer;
+}
+.disk[disabled] { opacity: 0.45; cursor: not-allowed; }
+.disk.selected {
+  border-color: var(--stamp-ok);
+  box-shadow: inset 3px 0 0 var(--stamp-ok);   /* the portal's selected line */
+}
+.disk .title { font-weight: normal; color: var(--ink-strong); }
+.disk .meta { color: var(--ink-faint); font-size: var(--fs-0); }
+
+.preserve {
+  position: relative;
+  display: flex; gap: 0.7rem; align-items: flex-start;
+  margin-top: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+  color: var(--ink); cursor: pointer;
+}
+.preserve input { margin-top: 0.2rem; accent-color: var(--stamp-ok); }
+.preserve strong, .preserve small { display: block; font-weight: normal; }
+.preserve strong { color: var(--ink-strong); }
+.preserve small {
+  margin-top: var(--sp-1);
+  color: var(--ink-faint); line-height: var(--lh-body);
+}
+.preserve.nested {
+  margin: var(--sp-2) 0 0 1.4rem;
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) 0;
+  border: 0; background: transparent;
+}
+.preserve.nested.off { opacity: 0.45; pointer-events: none; }
+#encrypt-row.off { opacity: 0.45; pointer-events: none; }
+#encrypt-warning { color: var(--red-ink); }
+
+/* --- version rows & channel select ---------------------------------- */
+.settings-rows { margin-top: var(--sp-3); display: grid; gap: 0.1rem; }
+.row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-1);
+}
+.row .name { color: var(--ink-faint); }
+.row .state { font-weight: normal; text-align: right; overflow-wrap: anywhere; }
+.row select,
+.row input[type="url"] {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  max-width: 14rem;
+}
+.row select { border-radius: 0; }
+.row input[type="url"] {
+  width: 13rem;
+  font-family: var(--font-display);
+  font-size: var(--fs-0);
+}
+
+/* --- hardware password dialog ---------------------------------------- */
+.modal {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(43, 42, 38, 0.55);   /* ink wash, not black */
+  z-index: 10;
+}
+/* The dialog is a drafted box like the portal's .dialog: raised paper,
+   hairlines overshooting the corners. */
+.modal-card {
+  position: relative;
+  width: min(30rem, calc(100vw - 2rem));
+  padding: var(--sp-4) var(--sp-3);
+  border: 1.5px solid var(--ink-line);
+  background: var(--paper-raised);
+}
+.modal-card::before {
+  content: ""; position: absolute; pointer-events: none;
+  top: 0; bottom: 0; left: calc(-1 * var(--tick)); right: calc(-1 * var(--tick));
+  border-top: 1.5px solid var(--ink-line);
+  border-bottom: 1.5px solid var(--ink-line);
+}
+.modal-card::after {
+  content: ""; position: absolute; pointer-events: none;
+  left: 0; right: 0; top: calc(-1 * var(--tick)); bottom: calc(-1 * var(--tick));
+  border-left: 1.5px solid var(--ink-line);
+  border-right: 1.5px solid var(--ink-line);
+}
+.modal-card h2 {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-0);
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-faint); font-weight: normal;
+}
+.hw-secret, .hw-input {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink-line);
+  background: var(--paper);
+  color: var(--ink-strong);
+  font-family: var(--font-display);
+}
+.hw-secret { margin-bottom: var(--sp-3); user-select: all; word-break: break-word; }
+.hw-input { width: 100%; margin-bottom: var(--sp-3); font-size: 1.05rem; }
+.hw-copy {
+  margin-bottom: var(--sp-2);
+  color: var(--ink-faint); line-height: var(--lh-body);
+}
+.hw-copy strong { color: var(--ink-strong); }
+.modal-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+.modal-actions button {
+  flex: 1 1 0; min-width: 0;
+  padding: var(--sp-2) var(--sp-2);
+}
+.modal-actions .cta { width: auto; margin-top: 0; }
+
+/* --- buttons --------------------------------------------------------- */
+/* Geometry comes from the toolkit (.cta = hairline box); only the
+   installer's pill radius and solid accent fill are dropped here. */
+.cta { border-radius: 0; letter-spacing: 0.02em; }
+.modal-actions button[disabled], .cta[disabled] {
+  opacity: 0.4; cursor: not-allowed;
+}
+
+/* --- warnings, progress & wait states -------------------------------- */
+.warn {
+  margin-top: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--red-ink);   /* the redbar grammar */
+  color: var(--ink);
+  line-height: var(--lh-body);
+}
+.warn strong { display: block; margin-bottom: var(--sp-1); font-weight: normal; }
+.warn p { margin: var(--sp-1) 0 0; }
+
+.bar {
+  margin-top: var(--sp-3);
+  height: 0.65rem;
+  border-radius: 0;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-soft);
+  overflow: hidden;
+}
+#bar-fill {
+  height: 100%; width: 0%;
+  background: var(--bar-fill);             /* the flat graphite meter */
+  transition: width 0.35s ease;
+}
+.pct {
+  margin: var(--sp-2) 0 0;
+  color: var(--ink-faint); font-variant-numeric: tabular-nums;
+}
+.reboot { margin-top: var(--sp-3); }
+.wait-boot { margin-top: var(--sp-4); text-align: center; }
+.spinner {
+  width: 2.25rem; height: 2.25rem; margin: 0 auto;
+  border: 3px solid var(--line-soft);
+  border-top-color: var(--ink-line);
+  border-radius: 50%;
+  animation: spin 0.85s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.err { color: var(--red-ink); margin-top: var(--sp-2); }

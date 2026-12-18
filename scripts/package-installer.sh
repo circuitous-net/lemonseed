@@ -5,6 +5,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${ROOT}/out/installer"
 
+# The web installer must read as the same document as the appliance portal:
+# regenerate the bundled stylesheet from the shared toolkit before packaging.
+"${ROOT}/scripts/sync-installer-ui.sh"
+
 export PATH="/nix/var/nix/profiles/default/bin:${PATH}"
 
 "${ROOT}/scripts/check-untracked.sh"

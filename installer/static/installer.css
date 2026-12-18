@@ -1,0 +1,724 @@
+/* ============================================================
+ *  GENERATED FILE — do not hand-edit.
+ *  Regenerate with: scripts/sync-installer-ui.sh
+ *  Sources: ui-toolkit/{tokens,base,components}.css (shared toolkit)
+ *           + installer/static/theme.css (installer layer).
+ *
+ *  The ISO's web installer must read as the same document as the
+ *  appliance portal: same paper, same ink, same drafted boxes.
+ * ============================================================ */
+/* ============================================================
+   Lemonseed UI toolkit — tokens
+   One place for every design decision. Consumers override
+   nothing; they inherit. Light "typewriter on paper" is the
+   default; a dark "carbon paper" variant is defined but only
+   activates via [data-theme="dark"] (or by un-commenting the
+   prefers-color-scheme block at the bottom).
+   ============================================================ */
+
+:root {
+  /* --- paper & ink ------------------------------------------ */
+  --paper: #f6efdd;            /* page ground (under any tile image) */
+  --paper-raised: #fbf6ea;     /* panels, cards, dialogs */
+  --ink: #2b2a26;              /* body text: faded typewriter black */
+  --ink-strong: #1c1b18;
+  --heading: #3f3e39;          /* headings are graphite, not pure black */
+  --ink-faint: #6b675c;        /* taglines, fine print (≥4.5:1 on paper) */
+  --ink-line: #55534d;         /* the mid-weight box line, with corner ticks */
+  --line-soft: rgba(43, 42, 38, 0.35);   /* hairlines: table rules etc. */
+
+  /* --- pens --------------------------------------------------- */
+  --pencil: #1e3fa8;           /* ball-point blue: links, accents */
+  --red-ink: #7a2015;          /* warnings, destructive actions */
+  --stamp-ok: #2f6b2f;
+  --stamp-wait: #9a6b10;
+
+  /* --- fills --------------------------------------------------- */
+  --hl-bg: #ffffa0;            /* highlighter yellow (inline code) */
+  --bar-fill: #7f7f7f;         /* 50% graphite: every progress/meter fill */
+  --bar-odd: #e2f0d9;          /* greenbar table stripes */
+  --bar-even: #fafde8;
+  --field-line: var(--ink-line);
+
+  /* --- type ---------------------------------------------------- */
+  /* Special Elite has no real bold/italic upstream: faux-bold (the
+     UA's synthesized weight) IS the approved production look, and
+     display text differentiates by size and letter-spacing. */
+  --font-display: "Special Elite", "Courier New", "Courier", monospace;
+  --font-body: "Latin Modern Mono", "Courier New", Courier, monospace;
+  /* Scale matches the approved lemonseed.ai rendering (A/B'd against
+     production 2026-12-14): body 1.1rem, h1 3rem / h2 2rem / h3 1.35. */
+  --fs-0: 1rem;      /* fine print, hints */
+  --fs-1: 1.1rem;    /* body */
+  --fs-2: 1.2rem;    /* lede */
+  --fs-3: 1.35rem;   /* h3, buttons */
+  --fs-4: 2rem;      /* h2 */
+  --fs-5: 3rem;      /* h1 / page title */
+
+  /* --- rhythm --------------------------------------------------- */
+  --sp-0: 4px; --sp-1: 8px; --sp-2: 12px; --sp-3: 16px; --sp-4: 24px; --sp-5: 32px;
+  --lh-body: 1.7;              /* unitless; the callout gutter derives from it */
+  --measure: 80ch;             /* readable line length (prod p/li cap) */
+
+  /* --- chrome --------------------------------------------------- */
+  --tick: 7px;                 /* how far box lines overshoot corners */
+  --focus-ring: 2px solid var(--pencil);
+}
+
+/* --- Carbon paper (dormant dark variant) -------------------------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #23211c;
+  --paper-raised: #2c2923;
+  --ink: #d8d2c0;
+  --ink-strong: #f0ebdb;
+  --heading: #e5dfcd;
+  --ink-faint: #a39b87;
+  --ink-line: #8a8271;
+  --line-soft: rgba(216, 210, 192, 0.3);
+  --pencil: #7d9bff;
+  --red-ink: #e07a63;
+  --stamp-ok: #7fc47f;
+  --stamp-wait: #d1a44a;
+  --hl-bg: #5a5524;
+  --bar-odd: #31392b;
+  --bar-even: #293026;
+}
+
+/* Turn this on to follow the system instead of staying on paper:
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { /* same declarations as above */ }
+}
+*/
+
+/* ============================================================
+   Lemonseed UI toolkit — base
+   Fonts, reset, document-level typography. Load order:
+   tokens.css → base.css → components.css.
+   ============================================================ */
+
+/* --- webfonts (subsetted woff2, latin; licenses alongside) ------ */
+@font-face {
+  font-family: "Special Elite";
+  src: url("fonts/special-elite-latin.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Latin Modern Mono";
+  src: url("fonts/lmmono-regular.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+/* Exactly ONE Latin Modern Mono face ships (subsetted from the
+   lmmono10-regular master — the "lt" variant files render visibly
+   thinner, an A/B mismatch against production). Bold and italic are
+   browser-synthesized from this single face, which is precisely how
+   production lemonseed.ai renders them; do not add real bold/italic
+   faces without re-checking parity. */
+
+/* --- reset ------------------------------------------------------ */
+* { box-sizing: border-box; }
+
+html {
+  /* Pages are paper unless a consumer opts into the dark variant
+     by setting data-theme="dark" on <html> or <body>. */
+  color-scheme: light;
+}
+[data-theme="dark"], [data-theme="dark"] body { color-scheme: dark; }
+
+/* --- document ---------------------------------------------------- */
+body {
+  background-color: var(--paper);
+  /* The paper tile ships with the toolkit; consumers can silence it
+     (flat tone) by overriding --paper-image to none. */
+  background-image: var(--paper-image, url("images/paper-tile.jpg"));
+  background-repeat: repeat;
+  background-size: auto;
+  color: var(--ink);
+  font-family: var(--font-body);
+  /* Body base stays at the UA default (1rem) and NO global line-height:
+     production lemonseed.ai computes everything off 16px/normal and
+     bumps only the body-copy selectors — a global size or leading here
+     inflates every heading, nav, table and rule box. */
+  margin: 0;
+}
+
+.t-page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 40px 28px 64px;   /* prod .page values */
+}
+
+/* --- headings ----------------------------------------------------- */
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  color: var(--heading);
+  margin: var(--sp-3) 0 var(--sp-1);
+}
+h1 { font-size: var(--fs-5); }
+h2 { font-size: var(--fs-4); }
+h3 { font-size: var(--fs-3); }
+
+/* Body copy is the one place that gets size and leading (prod parity:
+   1.1rem / 1.7, capped at a readable measure). Everything else — nav,
+   tables, rules, headings — stays at the inherited base. */
+p, li {
+  font-size: var(--fs-1);
+  line-height: var(--lh-body);
+  max-width: var(--measure);
+  margin: 0 0 14px;
+}
+
+a {
+  color: var(--pencil);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+::selection { background: var(--hl-bg); }
+
+:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+/* Scrollbar in ink, not the UA's dark chrome — a dark thumb on paper
+   reads as a rendering bug (learned on the appliance review). */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-soft); border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); }
+
+kbd, code, .typed-code {
+  font-family: var(--font-body);
+  background-color: var(--hl-bg);
+  padding: 0 0.25ch;
+}
+
+/* ============================================================
+   Lemonseed UI toolkit — components
+   Load order: tokens.css → base.css → components.css.
+   Component names mirror the control plane's where they exist
+   (.panel, .btn) so adopting pages change markup minimally.
+   ============================================================ */
+
+/* ---------- the =- rule ----------------------------------------
+   text-hr.js replaces every <hr> with <div class="eq-rule"> and
+   fills it to the exact glyph. The class also works server-side:
+   emit "=-=-..." yourself and skip the script. */
+.eq-rule {
+  font-family: var(--font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  margin: 1em 0;
+  height: 1em;
+  line-height: 1;
+  color: inherit;
+  border: none;
+  padding: 0;
+  user-select: all;
+}
+
+/* ---------- lists: typed arrows ----------------------------------
+   WebKit does not support `content` on ::marker (the arrow silently
+   falls back to the UA bullet on iOS/macOS Safari), so the arrow is
+   drawn by li::before with an absolute-positioned hanging indent. */
+ul.typed, ol.typed { padding-left: 2.5em; }   /* prod ul indent */
+ul.typed { list-style: none; }
+ul.typed li {
+  position: relative;
+  padding-left: 3ch;
+}
+ul.typed li::before {
+  content: "=>";
+  position: absolute;
+  left: 0;
+  font-weight: bold;
+}
+ol.typed li::marker { font-weight: bold; }
+
+/* ---------- voice -------------------------------------------------- */
+.lede {
+  font-size: var(--fs-2);
+  font-weight: bold;
+  color: var(--red-ink);
+}
+.punchline {
+  font-family: var(--font-display);
+  font-size: var(--fs-3);
+  color: var(--heading);
+  margin-top: var(--sp-3);
+}
+.fine-print {
+  font-size: var(--fs-0);
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+/* ---------- callouts ---------------------------------------------
+   A ">" in the gutter of every wrapped line. The tile is sized
+   from the element's own metrics (2ch wide, one body line tall),
+   so it tracks font-size and zoom — no fixed px coupling. */
+.callout {
+  position: relative;
+  font-size: var(--fs-1);      /* callouts are body-copy sized (prod) */
+  max-width: var(--measure);   /* same cap as body copy, so callouts
+                                  never outrun the paragraphs */
+  line-height: var(--lh-body);
+  padding-left: calc(3 * 1ch);
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 28"><text x="1" y="21" font-family="monospace" font-size="17" font-weight="bold">%3E</text></svg>');
+  background-size: calc(2 * 1ch) calc(var(--lh-body) * 1em);
+  background-repeat: repeat-y;
+}
+.callout.warning { color: var(--red-ink); }
+.callout p:last-child { margin-bottom: 0; }
+
+/* ---------- panels: box lines with corner ticks -------------------
+   The border is drawn by two pseudo-elements so each line can
+   overshoot its intersection, like a drafted box. ::before carries
+   the top+bottom rules (extended left/right), ::after carries the
+   left+right rules (extended up/down).
+
+   Each corner's overshoot has its own --tick-* variable, defaulting
+   to --tick. Include panel-ticks.js to randomize them 2-8px per box
+   for a hand-drawn look; otherwise all corners share --tick.
+   Line color is --pen: dark grey by default, .panel.pen-blue draws
+   the same box in ball-point blue. */
+.panel {
+  position: relative;
+  background: var(--paper-raised);
+  /* Vertical air is built in here ONCE (M12 review): panels, dialogs and
+     rows all breathe without each page adding padding by hand. */
+  padding: var(--sp-4) var(--sp-3);
+  margin: var(--sp-3) 0;
+  --pen: var(--ink-line);
+}
+.panel.pen-blue { --pen: var(--pencil); }
+.panel::before,
+.panel::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.panel::before {
+  top: 0; bottom: 0;
+  left: calc(-1 * var(--tick-left, var(--tick)));
+  right: calc(-1 * var(--tick-right, var(--tick)));
+  border-top: 1.5px solid var(--pen);
+  border-bottom: 1.5px solid var(--pen);
+}
+.panel::after {
+  left: 0; right: 0;
+  top: calc(-1 * var(--tick-top, var(--tick)));
+  bottom: calc(-1 * var(--tick-bottom, var(--tick)));
+  border-left: 1.5px solid var(--pen);
+  border-right: 1.5px solid var(--pen);
+}
+
+/* ---------- buttons: hairline box (the one style, one size) ----------
+ * Size and padding are set here ONCE; pages must not override them
+ * per-context. Width is content-driven — a form that wants a full-width
+ * CTA wraps it in a text-align:center container or adds .btn.block. */
+.cta, .btn {
+  display: inline-block;
+  margin: var(--sp-2) 0; padding: var(--sp-1) calc(2 * 1ch);
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+  cursor: pointer;
+  font-family: var(--font-display); font-size: inherit;
+  color: var(--pencil); text-align: center;
+}
+.btn.block { display: block; width: 100%; }
+.btn.primary { color: var(--pencil); }
+.cta:hover, .btn:not([disabled]):hover {
+  border-color: var(--pencil); background: transparent;
+}
+.btn.ghost { border-color: var(--line-soft); color: var(--ink); }
+.btn.danger, .owui-actions button.danger { color: var(--red-ink); }
+.btn[disabled] { color: var(--ink-faint); cursor: not-allowed; }
+
+/* ---------- form fields on the rule line ---------------------------- */
+.field { margin: var(--sp-2) 0; max-width: var(--measure); }
+.field label {
+  display: block;
+  font-family: var(--font-body);
+  font-size: var(--fs-0);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: var(--sp-0);
+}
+.field input,
+.field select {
+  width: 100%;
+  border: none;
+  border-bottom: 1.5px solid var(--field-line);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-1);
+  padding: var(--sp-0) 2px;
+}
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: none;
+  border-bottom-color: var(--pencil);
+}
+
+/* ---------- progress: grey fill, moving black hairline -----------------
+ * Structure: <div class="t-progress"><span style="width:N%"></span></div>.
+ * The fill is 50% grey; a black hairline rides its right edge so the
+ * boundary reads even on tiny bars, where hatch/colour patterns turn to
+ * noise. (CP layers mirror this for their .progress/.metric markup.) */
+.t-progress {
+  height: 1rem; overflow: hidden;
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+}
+.t-progress > span {
+  display: block; height: 100%;
+  background: var(--bar-fill);           /* 50% grey */
+  border-right: 2px solid var(--ink-strong);   /* the moving divider */
+  transition: width 0.4s steps(8);
+}
+
+/* ---------- greenbar tables ------------------------------------------ */
+.table-wrap { overflow-x: auto; }
+table.greenbar {
+  border-collapse: collapse;
+  width: 100%;                 /* constant column proportions */
+  font-size: var(--fs-1);      /* measure basis; cells override to 0.98rem */
+  margin-top: 16px;            /* prod value */
+  max-width: var(--measure);   /* data table spans the text measure, not the page */
+}
+table.greenbar th, table.greenbar td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-body);
+  font-size: 0.98rem;
+}
+table.greenbar thead th,
+table.greenbar tr:first-child th {
+  border-bottom: 2px solid var(--ink-line);
+  color: var(--heading);
+}
+/* Stripe tbody rows only — header position must not matter. */
+table.greenbar tbody tr:nth-child(odd) { background-color: var(--bar-odd); }
+table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
+
+/* ---------- stamps & pills --------------------------------------------
+   A stamp is a verdict; slight rotation only on bad, like the one
+   time somebody really stamped the page. */
+.stamp {
+  display: inline-block;
+  font-family: var(--font-body);
+  font-size: var(--fs-0);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border: 1.5px solid currentColor;
+  padding: 0 1ch;
+}
+.stamp.ok { color: var(--stamp-ok); }
+.stamp.wait { color: var(--stamp-wait); }
+.stamp.bad { color: var(--red-ink); transform: rotate(-2deg); }
+
+.pill {
+  display: inline-block;
+  font-size: var(--fs-0);
+  border: 1px solid var(--line-soft);
+  padding: 0 1ch;
+  color: var(--ink-faint);
+}
+
+/* ---------- ASCII progress ---------------------------------------------
+   [#####·····] rendered as text by ascii-progress.js from a
+   data-value="0..100". The element carries an aria-progressbar role. */
+.ascii-progress {
+  display: inline-block;
+  /* 30 monospace cells = data-cols (28) + the two brackets; keep in
+     step with ascii-progress.js's DEFAULT_COLS. */
+  min-width: calc(30 * 1ch);
+  font-family: var(--font-body);
+  white-space: pre;
+  letter-spacing: 0;
+}
+
+/* ---------- nav & footer ------------------------------------------------- */
+.t-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) calc(var(--sp-4));
+  margin: 18px 0 30px;         /* prod values */
+}
+.t-nav a {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--pencil);
+  text-decoration: none;
+}
+.t-nav a:hover {
+  color: var(--pencil);
+  text-decoration-line: underline;
+  text-decoration-style: double;   /* selection style: two lines, same ink */
+}
+
+.site-footer {
+  margin-top: 72px;            /* prod value */
+  display: flex;
+  gap: var(--sp-4);
+  font-family: var(--font-display);
+}
+
+/* ---------- small screens ------------------------------------------------ */
+@media (max-width: 600px) {
+  .t-page { padding: var(--sp-3) var(--sp-2) var(--sp-5); }
+}
+
+/* ============================================================
+   Lemonseed installer theme layer (hand-written).
+   Generated file = this + ui-toolkit/{tokens,base,components}.css,
+   concatenated by scripts/sync-installer-ui.sh into installer.css.
+
+   The old installer palette was a dark "Neon" skin that drifted
+   from the portal; every rule below maps the installer's class
+   names onto the shared typewriter-on-paper language instead.
+   Class names are the contract with server.py / app.js — do not
+   rename without grepping both.
+   ============================================================ */
+
+:root {
+  /* Legacy token names the installer rules were written against;
+     keep them pointing at toolkit values so a missed reference
+     degrades to the right colour instead of nothing. */
+  --bg0: var(--paper);
+  --bg1: var(--paper-raised);
+  --muted: var(--ink-faint);
+  --accent: var(--pencil);
+  --accent-ink: var(--paper-raised);
+  --line: var(--line-soft);
+  --radius: 0;                 /* the paper language has no rounding */
+  --font: var(--font-body);
+  --font-mono: var(--font-display);
+  --success: var(--stamp-ok);
+  --warn-bg: transparent;
+  --warn-ink: var(--red-ink);
+  --err: var(--red-ink);
+  --glow: none;
+
+  color-scheme: light;         /* form widgets must not paint dark */
+}
+
+::-webkit-scrollbar-thumb { background: var(--line-soft); }
+::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); }
+
+/* --- shell & brand -------------------------------------------------- */
+.shell {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: var(--sp-4) var(--sp-2) var(--sp-5);
+}
+
+.brand-mark, .brand .logo {
+  display: block; border-radius: 0; box-shadow: none;
+}
+.brand-mark { display: flex; align-items: center; gap: 0.65rem; }
+.brand .logo {
+  width: 3.25rem; height: 3.25rem;
+  margin: 0; object-fit: cover; flex-shrink: 0;
+}
+.brand .wordmark {
+  font-family: var(--font-display); font-weight: normal;
+  font-size: clamp(1.35rem, 5vw, 1.65rem);
+  letter-spacing: 0.14em; color: var(--heading);
+}
+.brand h1 {
+  margin: 0.55rem 0 0.4rem;
+  font-family: var(--font-display); font-weight: normal;
+  font-size: clamp(2rem, 8vw, 2.6rem);
+  letter-spacing: 0; color: var(--heading);
+}
+.lede { color: var(--ink-faint); line-height: var(--lh-body); }
+
+/* .panel geometry comes from the toolkit (drafted box). Keep the
+   installer's denser padding and its small-caps section heads. */
+.panel { padding: var(--sp-3) var(--sp-3) var(--sp-4); }
+.panel h2 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-0);
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-faint); font-weight: normal;
+}
+
+/* --- disk picker & mode rows ---------------------------------------- */
+.disks { display: grid; gap: var(--sp-2); }
+.disk {
+  position: relative;
+  display: grid; gap: 0.2rem; width: 100%; text-align: left;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+  color: inherit; cursor: pointer;
+}
+.disk[disabled] { opacity: 0.45; cursor: not-allowed; }
+.disk.selected {
+  border-color: var(--stamp-ok);
+  box-shadow: inset 3px 0 0 var(--stamp-ok);   /* the portal's selected line */
+}
+.disk .title { font-weight: normal; color: var(--ink-strong); }
+.disk .meta { color: var(--ink-faint); font-size: var(--fs-0); }
+
+.preserve {
+  position: relative;
+  display: flex; gap: 0.7rem; align-items: flex-start;
+  margin-top: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+  color: var(--ink); cursor: pointer;
+}
+.preserve input { margin-top: 0.2rem; accent-color: var(--stamp-ok); }
+.preserve strong, .preserve small { display: block; font-weight: normal; }
+.preserve strong { color: var(--ink-strong); }
+.preserve small {
+  margin-top: var(--sp-1);
+  color: var(--ink-faint); line-height: var(--lh-body);
+}
+.preserve.nested {
+  margin: var(--sp-2) 0 0 1.4rem;
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) 0;
+  border: 0; background: transparent;
+}
+.preserve.nested.off { opacity: 0.45; pointer-events: none; }
+#encrypt-row.off { opacity: 0.45; pointer-events: none; }
+#encrypt-warning { color: var(--red-ink); }
+
+/* --- version rows & channel select ---------------------------------- */
+.settings-rows { margin-top: var(--sp-3); display: grid; gap: 0.1rem; }
+.row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-1);
+}
+.row .name { color: var(--ink-faint); }
+.row .state { font-weight: normal; text-align: right; overflow-wrap: anywhere; }
+.row select,
+.row input[type="url"] {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--ink-line);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  max-width: 14rem;
+}
+.row select { border-radius: 0; }
+.row input[type="url"] {
+  width: 13rem;
+  font-family: var(--font-display);
+  font-size: var(--fs-0);
+}
+
+/* --- hardware password dialog ---------------------------------------- */
+.modal {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(43, 42, 38, 0.55);   /* ink wash, not black */
+  z-index: 10;
+}
+/* The dialog is a drafted box like the portal's .dialog: raised paper,
+   hairlines overshooting the corners. */
+.modal-card {
+  position: relative;
+  width: min(30rem, calc(100vw - 2rem));
+  padding: var(--sp-4) var(--sp-3);
+  border: 1.5px solid var(--ink-line);
+  background: var(--paper-raised);
+}
+.modal-card::before {
+  content: ""; position: absolute; pointer-events: none;
+  top: 0; bottom: 0; left: calc(-1 * var(--tick)); right: calc(-1 * var(--tick));
+  border-top: 1.5px solid var(--ink-line);
+  border-bottom: 1.5px solid var(--ink-line);
+}
+.modal-card::after {
+  content: ""; position: absolute; pointer-events: none;
+  left: 0; right: 0; top: calc(-1 * var(--tick)); bottom: calc(-1 * var(--tick));
+  border-left: 1.5px solid var(--ink-line);
+  border-right: 1.5px solid var(--ink-line);
+}
+.modal-card h2 {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-0);
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-faint); font-weight: normal;
+}
+.hw-secret, .hw-input {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink-line);
+  background: var(--paper);
+  color: var(--ink-strong);
+  font-family: var(--font-display);
+}
+.hw-secret { margin-bottom: var(--sp-3); user-select: all; word-break: break-word; }
+.hw-input { width: 100%; margin-bottom: var(--sp-3); font-size: 1.05rem; }
+.hw-copy {
+  margin-bottom: var(--sp-2);
+  color: var(--ink-faint); line-height: var(--lh-body);
+}
+.hw-copy strong { color: var(--ink-strong); }
+.modal-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+.modal-actions button {
+  flex: 1 1 0; min-width: 0;
+  padding: var(--sp-2) var(--sp-2);
+}
+.modal-actions .cta { width: auto; margin-top: 0; }
+
+/* --- buttons --------------------------------------------------------- */
+/* Geometry comes from the toolkit (.cta = hairline box); only the
+   installer's pill radius and solid accent fill are dropped here. */
+.cta { border-radius: 0; letter-spacing: 0.02em; }
+.modal-actions button[disabled], .cta[disabled] {
+  opacity: 0.4; cursor: not-allowed;
+}
+
+/* --- warnings, progress & wait states -------------------------------- */
+.warn {
+  margin-top: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--red-ink);   /* the redbar grammar */
+  color: var(--ink);
+  line-height: var(--lh-body);
+}
+.warn strong { display: block; margin-bottom: var(--sp-1); font-weight: normal; }
+.warn p { margin: var(--sp-1) 0 0; }
+
+.bar {
+  margin-top: var(--sp-3);
+  height: 0.65rem;
+  border-radius: 0;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-soft);
+  overflow: hidden;
+}
+#bar-fill {
+  height: 100%; width: 0%;
+  background: var(--bar-fill);             /* the flat graphite meter */
+  transition: width 0.35s ease;
+}
+.pct {
+  margin: var(--sp-2) 0 0;
+  color: var(--ink-faint); font-variant-numeric: tabular-nums;
+}
+.reboot { margin-top: var(--sp-3); }
+.wait-boot { margin-top: var(--sp-4); text-align: center; }
+.spinner {
+  width: 2.25rem; height: 2.25rem; margin: 0 auto;
+  border: 3px solid var(--line-soft);
+  border-top-color: var(--ink-line);
+  border-radius: 50%;
+  animation: spin 0.85s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.err { color: var(--red-ink); margin-top: var(--sp-2); }
