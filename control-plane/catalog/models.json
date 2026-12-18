@@ -1,8 +1,9 @@
 {
-  "version": 9,
+  "version": 10,
   "families": [
     {
       "id": "gemma",
+      "ctx_size": 16384,
       "name": "Gemma",
       "maker": "Google",
       "country": "USA",
@@ -23,6 +24,7 @@
     },
     {
       "id": "nemotron",
+      "ctx_size": 16384,
       "name": "Nemotron",
       "maker": "NVIDIA",
       "country": "USA",
@@ -39,6 +41,7 @@
     },
     {
       "id": "qwen",
+      "ctx_size": 16384,
       "name": "Qwen",
       "maker": "Alibaba",
       "country": "China",
@@ -59,6 +62,7 @@
     },
     {
       "id": "muse",
+      "ctx_size": 16384,
       "name": "Muse Glimmer",
       "maker": "Meta",
       "country": "USA",
@@ -74,6 +78,7 @@
     },
     {
       "id": "lfm2",
+      "ctx_size": 16384,
       "name": "LFM2",
       "maker": "Liquid AI",
       "country": "USA",

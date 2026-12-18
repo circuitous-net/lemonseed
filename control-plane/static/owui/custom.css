@@ -1,0 +1,151 @@
+/* ============================================================
+   Lemonseed theme for Open WebUI (official container, no fork).
+   Loaded by OWUI's own index.html via <link href="/static/custom.css">
+   — the file ships EMPTY in the image; we bind-mount over it.
+
+   Mapping strategy (v0.14 DOM has no semantic classes — it is
+   Tailwind v4 utility soup): recolor the scales OWUI already
+   exposes as CSS custom properties, swap the font stacks, and
+   square off the radii. Structure comes from upstream; we only
+   change what tokens are painted with.
+
+   Toolkit source of truth: ui-toolkit/tokens.css. Light is
+   "typewriter on paper"; .dark maps to the carbon-paper variant.
+   Fonts are served by the same container from /static/fonts
+   (bind-mounted next to this file).
+   ============================================================ */
+
+/* --- webfonts (same subsets the toolkit and lemonseed.ai use) --- */
+@font-face {
+  font-family: "Special Elite";
+  src: url("/static/fonts/special-elite-latin.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Latin Modern Mono";
+  src: url("/static/fonts/lmmono-regular.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* --- light: typewriter on paper ---------------------------------
+   base-* is OWUI's semantic neutral scale (0 = lightest surface,
+   950+ = darkest ink); gray-* is the secondary scale. Both get
+   the same warm paper ramp so surfaces and borders stay in step.
+   Accent pens: blue→ballpoint, red→red-ink, green/emerald→stamp-ok. */
+:root {
+  --color-base-0: #fffdf8;
+  --color-base-50: #fbf6ea;      /* paper-raised — main chat surface */
+  --color-base-100: #f6efdd;     /* paper — page ground */
+  --color-base-200: #eee4cc;
+  --color-base-300: #d9cdb0;
+  --color-base-400: #a39b87;
+  --color-base-500: #6b675c;     /* ink-faint */
+  --color-base-600: #55534d;     /* ink-line */
+  --color-base-700: #46443d;
+  --color-base-800: #3a3830;
+  --color-base-850: #322f29;
+  --color-base-900: #2b2a26;     /* ink — body text */
+  --color-base-950: #1c1b18;     /* ink-strong */
+  --color-base-1000: #000000;
+
+  --color-gray-0: var(--color-base-0);
+  --color-gray-50: var(--color-base-50);
+  --color-gray-100: var(--color-base-100);
+  --color-gray-200: var(--color-base-200);
+  --color-gray-300: var(--color-base-300);
+  --color-gray-400: var(--color-base-400);
+  --color-gray-500: var(--color-base-500);
+  --color-gray-600: var(--color-base-600);
+  --color-gray-700: var(--color-base-700);
+  --color-gray-800: var(--color-base-800);
+  --color-gray-850: var(--color-base-850);
+  --color-gray-900: var(--color-base-900);
+  --color-gray-950: var(--color-base-950);
+
+  /* ballpoint blue */
+  --color-blue-50: #eef2fa;
+  --color-blue-100: #dbe4f5;
+  --color-blue-200: #b7c6e8;
+  --color-blue-300: #8ba3d9;
+  --color-blue-400: #4a66c0;
+  --color-blue-500: #2f52b4;
+  --color-blue-600: #1e3fa8;     /* --pencil */
+  --color-blue-700: #1a3590;
+  --color-blue-800: #162a75;
+  --color-blue-900: #121f5c;
+
+  /* red ink */
+  --color-red-50: #f7eae6;
+  --color-red-100: #eed4cc;
+  --color-red-300: #d0907e;
+  --color-red-400: #b04a37;
+  --color-red-500: #8f2b1c;
+  --color-red-600: #7a2015;      /* --red-ink */
+  --color-red-700: #661b12;
+
+  /* stamp green */
+  --color-green-100: #e3ecd9;
+  --color-green-300: #9dc39d;
+  --color-green-500: #3f7a3f;
+  --color-green-600: #2f6b2f;    /* --stamp-ok */
+  --color-green-700: #275827;
+  --color-emerald-500: var(--color-green-500);
+  --color-emerald-600: var(--color-green-600);
+  --color-emerald-700: var(--color-green-700);
+
+  /* typewriter type everywhere; graphite headings in display face */
+  --font-sans: "Latin Modern Mono", "Courier New", Courier, monospace;
+  --font-mono: "Latin Modern Mono", "Courier New", Courier, monospace;
+  --default-font-family: var(--font-sans);
+  --default-mono-font-family: var(--font-mono);
+
+  /* square off the plastic rounding; rounded-full is untouched */
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
+  --radius-xl: 4px;
+  --radius-2xl: 6px;
+  --radius-3xl: 8px;
+}
+
+/* --- dark: carbon paper ------------------------------------------ */
+.dark {
+  --color-base-0: #191713;
+  --color-base-50: #23211c;      /* paper (dark) — main chat surface */
+  --color-base-100: #2c2923;     /* paper-raised (dark) */
+  --color-base-200: #353127;
+  --color-base-300: #4a453a;
+  --color-base-400: #6e6758;
+  --color-base-500: #8a8271;
+  --color-base-600: #a39b87;     /* ink-faint (dark) */
+  --color-base-700: #c4bca8;
+  --color-base-800: #d8d2c0;     /* ink (dark) — body text */
+  --color-base-850: #e5dfcd;
+  --color-base-900: #f0ebdb;     /* ink-strong (dark) */
+  --color-base-950: #f7f3e7;
+  --color-base-1000: #ffffff;
+
+  --color-blue-600: #7d9bff;     /* pencil (dark) */
+  --color-red-600: #e07a63;
+  --color-green-600: #7fc47f;
+}
+
+/* --- structural touches the tokens can't express ------------------- */
+
+/* Display face on the big typographic moments only; body copy stays
+   in Latin Modern Mono so code, chat text and labels all render from
+   the single shipped face. */
+h1, h2 { font-family: "Special Elite", var(--font-sans); }
+
+/* The paper texture lives under everything OWUI paints; surfaces
+   marked bg-base-50/100 stay opaque, so the tile shows at the page
+   edges and behind translucent chrome only. */
+body {
+  background-color: var(--color-base-100);
+  background-image: url("/static/images/paper-tile.jpg");
+  background-repeat: repeat;
+}

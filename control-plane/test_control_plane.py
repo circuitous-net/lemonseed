@@ -193,8 +193,19 @@ class CatalogTests(unittest.TestCase):
         entries = _discovery_fixture()
         lfm = catalog.models_for_family("lfm2", entries=entries)
         by_name = {m["name"]: m for m in lfm}
+        # Family-level floor: every model serves at least 16k (M13), and the
+        # per-entry override still wins where one exists.
         self.assertEqual(by_name["LFM2.5-1.2B-Instruct-GGUF"]["ctx_size"], 16384)
-        self.assertIsNone(by_name["LFM2.5-8B-A1B"]["ctx_size"])
+        self.assertEqual(by_name["LFM2.5-8B-A1B"]["ctx_size"], 16384)
+
+    def test_family_ctx_floor_and_override_precedence(self) -> None:
+        # Override regex wins over the family floor; an unknown name falls
+        # back to the floor; a family with neither serves lemond's default.
+        fam = {"id": "x", "ctx_size": 8192,
+               "ctx_overrides": [{"regex": r"big", "ctx_size": 32768}]}
+        self.assertEqual(catalog.family_ctx_size(fam, {"name": "Big-1B"}), 32768)
+        self.assertEqual(catalog.family_ctx_size(fam, {"name": "Small-1B"}), 8192)
+        self.assertIsNone(catalog.family_ctx_size({"id": "y"}, {"name": "Any"}))
 
     def test_explicit_model_choice_honored_while_offered(self) -> None:
         hw = _cuda_hw(vram=12.0, ram=32.0)

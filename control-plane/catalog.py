@@ -276,7 +276,13 @@ def matches_family(family: dict[str, Any], entry: dict[str, Any]) -> bool:
 
 
 def family_ctx_size(family: dict[str, Any], entry: dict[str, Any]) -> Optional[int]:
-    """Per-entry serving-context override from the family's ctx_overrides."""
+    """Serving-context size for an entry from its family's catalog config.
+
+    A family-level ``ctx_size`` is the floor every model in that family
+    serves (lemond's own default of 4096 clips even a small model on the
+    first long message); per-entry ``ctx_overrides`` regexes win where a
+    specific model wants something different.
+    """
     for rule in family.get("ctx_overrides") or []:
         if not isinstance(rule, dict):
             continue
@@ -288,6 +294,9 @@ def family_ctx_size(family: dict[str, Any], entry: dict[str, Any]) -> Optional[i
             size = rule.get("ctx_size")
             if isinstance(size, int) and size > 0:
                 return size
+    size = family.get("ctx_size")
+    if isinstance(size, int) and size > 0:
+        return size
     return None
 
 

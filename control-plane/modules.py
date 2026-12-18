@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -52,6 +53,27 @@ POSTGRES_SERVICE = "lemonseed-postgres"
 LEMONADE_BASE = "http://host.docker.internal/_lemonseed/lemond/v1"
 # OWUI is a root SPA — iframe must load path /, not /chat/.
 OWUI_EMBED_PATH = "/?embed=1"
+
+# --- Lemonseed theme for OWUI (M13) -------------------------------
+# The official image ships EMPTY /app/backend/open_webui/static/custom.css
+# and loader.js, referenced by its own index.html — designed override points.
+# We package the toolkit-derived theme beside the CP, seed it to a writable
+# dir (nix store is fine for docker binds, but seeding lets an appliance be
+# retuned without a rebuild), and bind-mount each file/dir over the image's
+# paths. Nothing in the container is modified; fail open to unthemed rather
+# than blocking chat on a theme hiccup.
+OWUI_THEME_SRC = Path(__file__).resolve().parent / "static" / "owui"
+OWUI_THEME_DIR = Path("/var/lib/lemonseed/owui-theme")
+# Where each seeded entry lands inside the container (paths verified against
+# the v0.14 image filesystem; /static/fonts and /static/images are new dirs,
+# so nothing upstream is hidden by them).
+OWUI_THEME_MOUNTS = (
+    ("custom.css", "custom.css"),
+    ("loader.js", "loader.js"),
+    ("fonts", "fonts"),
+    ("images", "images"),
+)
+OWUI_STATIC_ROOT = "/app/backend/open_webui/static"
 
 # M6.3b: OWUI identity wire contract. These trusted-header names are the
 # CP↔OWUI protocol: nginx forwards the same set for household users after the
@@ -386,7 +408,10 @@ _BOOTSTRAP_ENV_KEYS = (
 )
 
 _ENV_GEN_KEY = "LEMONSEED_OWUI_ENV_GEN"
-_ENV_GEN_VALUE = "3"
+# gen 3 → 4: the container now bind-mounts the Lemonseed theme over OWUI's
+# own /static/custom.css + /static/loader.js (both ship empty in the official
+# image) — a floor change, so running boxes must recreate.
+_ENV_GEN_VALUE = "4"
 
 # The docker --env-file key set: bootstrap keys + the env-generation marker.
 # (The module credential store intentionally holds more: OPENAI_API_KEY and
@@ -1305,12 +1330,65 @@ def _reset_owui_config_window() -> None:
         _lock.release()
 
 
+def _ensure_owui_theme() -> Optional[Path]:
+    """Seed the packaged theme to OWUI_THEME_DIR; return the seed dir or None.
+
+    Copies whenever any packaged file is missing or byte-different on disk
+    (cheap: a handful of small files), so a rebuilt CP updates the live
+    theme on its next container recreate without manual steps. Returns None
+    if the packaged source is absent — run unthemed rather than fail chat.
+    """
+    if not OWUI_THEME_SRC.is_dir():
+        return None
+    try:
+        for rel, _dst in OWUI_THEME_MOUNTS:
+            src = OWUI_THEME_SRC / rel
+            if not src.exists():
+                continue
+            dst = OWUI_THEME_DIR / rel
+            if src.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if not dst.exists() or src.read_bytes() != dst.read_bytes():
+                    shutil.copy2(src, dst)
+            else:
+                for f in sorted(src.rglob("*")):
+                    if not f.is_file():
+                        continue
+                    target = dst / f.relative_to(src)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if not target.exists() or f.read_bytes() != target.read_bytes():
+                        shutil.copy2(f, target)
+        return OWUI_THEME_DIR
+    except OSError as exc:
+        print(f"owui theme: seed failed ({exc}); running unthemed", flush=True)
+        return None
+
+
+def _theme_mount_args(seed: Optional[Path]) -> list[str]:
+    """docker run --mount args for the theme; [] when there is nothing to mount."""
+    if seed is None:
+        return []
+    args: list[str] = []
+    for rel, dst in OWUI_THEME_MOUNTS:
+        src = seed / rel
+        # Only entries that actually seeded (a missing fonts/ dir must not
+        # fail the run — docker refuses binds on nonexistent sources).
+        if not src.exists():
+            continue
+        args += [
+            "--mount",
+            f"type=bind,src={src},dst={OWUI_STATIC_ROOT}/{dst},readonly",
+        ]
+    return args
+
+
 def _run_container(port: int, env_path: Path) -> tuple[bool, str]:
     name = _container_name(port)
     _stop_container(name)
     ok, detail = ensure_lemon_network()
     if not ok:
         return False, detail
+    seed = _ensure_owui_theme()
     run_args = [
         "run",
         "-d",
@@ -1326,6 +1404,7 @@ def _run_container(port: int, env_path: Path) -> tuple[bool, str]:
         f"127.0.0.1:{port}:8080",
         "--env-file",
         str(env_path),
+        *_theme_mount_args(seed),
         _owui_run_ref(),
     ]
     result = _docker(run_args, timeout=180)

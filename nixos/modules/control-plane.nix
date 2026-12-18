@@ -44,6 +44,12 @@ let
        ${cpSrc}/words-en_US.txt "$out/"
     cp ${cpSrc}/catalog/models.json ${cpSrc}/catalog/whatmodel-scores.json "$out/catalog/"
     cp -r ${cpSrc}/static/brand/. "$out/static/brand/"
+    # M13: the OWUI theme (bind-mounted over the official container's own
+    # empty /static/custom.css + loader.js; see modules.py OWUI_THEME_*).
+    mkdir -p "$out/static/owui"
+    cp ${cpSrc}/static/owui/custom.css ${cpSrc}/static/owui/loader.js "$out/static/owui/"
+    cp -r ${cpSrc}/static/owui/fonts "$out/static/owui/fonts"
+    cp -r ${cpSrc}/static/owui/images "$out/static/owui/images"
     # M9 P2: build the merged module catalog into the image, then copy the
     # modules tree beside it. The loader reads the catalog from here (and
     # seeds a writable copy from it at boot), and re-hashes every module.yaml

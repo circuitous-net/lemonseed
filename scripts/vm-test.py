@@ -269,10 +269,11 @@ def domain_mac(host: "Host", dom) -> str:
 # ------------------------------------------------------- domain XML (create)
 
 
-def domain_xml(name: str) -> str:
+def domain_xml(name: str, gpu: str | None = None) -> str:
     """UEFI (firmware=efi autoselect), hd before cdrom — an empty disk falls
     through to the installer ISO, and after the install the same boot order
     boots the installed image, which retires the pve-era boot-order rewrite."""
+    gpu_devices = _gpu_hostdev_xml(gpu or "")
     return f"""<domain type='kvm'>
   <name>{name}</name>
   <memory unit='MiB'>{FOOTPRINT['memory_mib']}</memory>
@@ -325,8 +326,50 @@ def domain_xml(name: str) -> str:
     <tpm model='tpm-crb'>
       <backend type='emulator' version='2.0' persistent-state='yes'/>
     </tpm>
+    {gpu_devices}
   </devices>
 </domain>"""
+
+
+def _gpu_hostdev_xml(variant: str) -> str:
+    """<hostdev> block for the test dGPUs, or '' for cpu.
+
+    Mirrors vfio-bind.sh's QEMU args (same PCI addresses, same
+    pcie-root-port requirement — amdgpu needs PCIe atomics that only an
+    emulated root port provides). The devices must already be bound to
+    vfio-pci on the host: run `sudo scripts/vfio-bind.sh amd|nvidia` first;
+    we check and fail with a pointed error rather than booting a GPU-less VM.
+    """
+    if not variant:
+        return ""
+    script = Path(__file__).resolve().parent / "vfio-bind.sh"
+    devices_for = {
+        "amd": os.environ.get("LEMONSEED_VFIO_AMD_DEVS", "0000:03:00.0 0000:03:00.1"),
+        "nvidia": os.environ.get(
+            "LEMONSEED_VFIO_NVIDIA_DEVS",
+            "0000:04:00.0 0000:04:00.1 0000:04:00.2 0000:04:00.3"),
+    }
+    devs = devices_for[variant].split()
+    for dev in devs:
+        drv = Path(f"/sys/bus/pci/devices/{dev}/driver")
+        if drv.resolve().name != "vfio-pci" if drv.exists() else True:
+            fail(f"{dev} is not on vfio-pci — run: sudo {script} {variant}")
+    lines = ["", f"    <!-- GPU passthrough ({variant}): pcie-root-port first, then the dGPU. -->",
+             "    <controller type='pci' model='pcie-root-port'/>"]
+    for dev in devs:
+        dom, bus, slot_fn = dev.split(":")
+        slot, fn = slot_fn.split(".")
+        fn_addr = "0x" + (fn or "0")
+        pci_addr = (
+            f"domain='0x{dom}' bus='0x{bus}' slot='0x{slot}' function='{fn_addr}'"
+        )
+        lines.append(
+            "    <hostdev mode='subsystem' type='pci' managed='yes'>\n"
+            "      <source>\n"
+            f"        <address {pci_addr}/>\n"
+            "      </source>\n"
+            "    </hostdev>")
+    return "\n".join(lines) + "\n"
 
 
 # ------------------------------------------------------------- find helpers
@@ -467,12 +510,14 @@ def step_create(args: argparse.Namespace) -> None:
         log(f"domain {name} already exists — reusing it")
         state_write(name, None)
         return
+    gpu = getattr(args, "gpu", None)
     log(f"creating {name}: {FOOTPRINT['vcpu']} vCPU, {FOOTPRINT['memory_mib']} MiB,"
-        f" {FOOTPRINT['disk_gib']} GiB qcow2 in pool {POOL_NAME}")
+        f" {FOOTPRINT['disk_gib']} GiB qcow2 in pool {POOL_NAME}"
+        + (f", GPU passthrough ({gpu})" if gpu else ""))
     host.create_disk_volume(f"{name}-disk.qcow2", FOOTPRINT["disk_gib"])
     host.upload_iso(iso)
     try:
-        host.conn.defineXML(domain_xml(name))
+        host.conn.defineXML(domain_xml(name, gpu=gpu))
     except host.libvirt.libvirtError as e:
         fail(f"define {name} -> {e}")
     state_write(name, None)
@@ -1007,6 +1052,10 @@ def main() -> None:
     common(ap)
     for name in ("status", "create", "start", "install", "smoke", "delete"):
         p = common(sub.add_parser(name))
+        if name == "create":
+            p.add_argument("--gpu", default=None, choices=("amd", "nvidia"),
+                           help="pass a test dGPU through (vfio-bind first: "
+                                "sudo scripts/vfio-bind.sh amd|nvidia)")
         if name == "install":
             # Encryption is a fresh-install choice; the update step reuses the
             # same hardware password (it seeds root on encrypted installs).
