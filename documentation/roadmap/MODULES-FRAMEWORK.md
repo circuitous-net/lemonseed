@@ -1,6 +1,23 @@
 # Proposal: Lemonseed Modules Framework
 
+> **SPEC STATUS: ALPHA v0.1 — SUBJECT TO CHANGE.** The module spec is not GA:
+> it carries version **0.1**, and breaking changes will be made *without*
+> compatibility shims while the catalog is checked into this repository (we can
+> backfill local changes to every module as the spec moves). The catalog going
+> external — or a second consumer appearing — is the trigger to declare v1.0,
+> after which breaking changes require a version bump and a compatibility story.
+
 The Lemonseed AI appliance is extensible to meet user needs through the use of *Modules*, which provide additional functionality on top of the core control plane, Lemonade-server, and Open-WebUI platform. Modules will have a *declared type* which will define how they are presented to the user, integrated into the platform, and sandboxed.
+
+## Datastore hierarchy
+
+Persistent data belongs in managed datastores, in this order of preference:
+**Postgres and Valkey first** (provisioned by Lemonseed with per-module
+databases/credentials), a future **object store (RustFS) second**, and Docker
+volumes or bind mounts strictly as a **last resort** for persistent user data.
+A POSIX homedir for users may arrive someday; it is not a current target. The
+authoritative list of mounts and paths that constitute user data is maintained
+for backup purposes — see the backup prework issue on GitHub.
 
 ## Module types
 We expect to start with 2-3 declared module types, but we reserve the right to add additional types in the future.
@@ -22,7 +39,7 @@ This is an (incomplete) list of requirements for the module specification and im
 1. Modules may also provide a logo image, plain text description, and link to homepage
 1. Modules must declare a module type (see above)
 1. Modules may declare a lemonseed CP control panel element to enable users to configure parameters for the module; any settings exposed will be passed into the module via environment variables.
-1. Modules must declare a spec version; we will start with v1 as a published spec schema. If we need to make breaking changes, we will introduce v2 while maintaining backward compatibility with v1 based modules.
+1. Modules must declare a spec version. **The spec itself is currently 0.1 ALPHA (see the banner above): breaking changes are allowed without shims while everything is in-repo.** When the spec is declared GA, it becomes v1 and breaking changes introduce v2 while maintaining backward compatibility with v1-based modules.
 1. Module definitions must be revision controlled in the Lemonseed github; we will not support external module catalogs (at least for now). Module contents should be hosted externally. We should define one file per module, which can be built into a single catalog using a simple script to merge all modules (plus integrity checks, etc).
 1. Modules must be sandboxed on the Lemonseed appliance via Docker containers. Modules may request elevated capabilities but may *not* access the `docker.sock` endpoint.
 1. Modules may declare dependencies on core system offerings (e.g. a given module needs Valkey) or other modules (e.g. a given Application module needs an MCP module to be installed). Models may also declare dependencies on specific AI capabilities (e.g. Stable Diffusion) or LLM model families (e.g. Gemma).
