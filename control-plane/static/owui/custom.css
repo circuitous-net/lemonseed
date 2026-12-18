@@ -190,6 +190,12 @@ body {
   background-repeat: repeat;
 }
 
+/* OWUI paints its configured background image on a dedicated layer
+   (interface setting backgroundImageUrl), but an opaque bg-base-0 app
+   surface sits on top of it. Let the paper show through everywhere;
+   dialogs and cards inherit the same texture, which is correct here. */
+.app .bg-base-0 { background-color: transparent !important; }
+
 /* --- drafted boxes: the toolkit panel look --------------------------
    White paper-raised fill, hairline rules that overshoot their corners
    (ui-toolkit .panel construction: ::before carries top+bottom, ::after
