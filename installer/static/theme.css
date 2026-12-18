@@ -193,9 +193,13 @@
 }
 .hw-copy strong { color: var(--ink-strong); }
 .modal-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+/* One geometry for every dialog action. The toolkit's .cta/.btn carry
+   block margins (margin: var(--sp-2) 0); left half-killed they made the
+   two buttons stretch to equal OUTER heights and render different boxes
+   — zero them all here so the borders line up. */
 .modal-actions button {
   flex: 1 1 0; min-width: 0;
-  padding: var(--sp-2) var(--sp-2);
+  margin: 0;
 }
 .modal-actions .cta { width: auto; margin-top: 0; }
 

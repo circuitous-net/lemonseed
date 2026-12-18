@@ -531,10 +531,14 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
   width: 3.25rem; height: 3.25rem;
   margin: 0; object-fit: cover; flex-shrink: 0;
 }
+/* The whole lockup is one line of display type next to the seal:
+   "[lemon] Install Lemonseed" — sized so it never wraps inside the
+   34rem shell even at the narrow end. */
 .brand .wordmark {
   font-family: var(--font-display); font-weight: normal;
-  font-size: clamp(1.35rem, 5vw, 1.65rem);
-  letter-spacing: 0.14em; color: var(--heading);
+  font-size: clamp(1.5rem, 6.2vw, 2.35rem);
+  letter-spacing: 0.04em; color: var(--heading);
+  margin: 0; white-space: nowrap;
 }
 .brand h1 {
   margin: 0.55rem 0 0.4rem;
@@ -544,15 +548,10 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
 }
 .lede { color: var(--ink-faint); line-height: var(--lh-body); }
 
-/* .panel geometry comes from the toolkit (drafted box). Keep the
-   installer's denser padding and its small-caps section heads. */
-.panel { padding: var(--sp-3) var(--sp-3) var(--sp-4); }
-.panel h2 {
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-0);
-  letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--ink-faint); font-weight: normal;
-}
+/* --- buttons & disks inherit the type system ------------------------
+   UA stylesheets force their own font on <button> and <select>, which
+   is how sans-serif crept into the disk list. Every control inherits. */
+.disk, .cta, .btn, .modal-actions button, .row select { font: inherit; }
 
 /* --- disk picker & mode rows ---------------------------------------- */
 .disks { display: grid; gap: var(--sp-2); }
@@ -569,8 +568,8 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
   border-color: var(--stamp-ok);
   box-shadow: inset 3px 0 0 var(--stamp-ok);   /* the portal's selected line */
 }
-.disk .title { font-weight: normal; color: var(--ink-strong); }
-.disk .meta { color: var(--ink-faint); font-size: var(--fs-0); }
+.disk .title { font-size: var(--fs-1); color: var(--ink-strong); }
+.disk .meta { font-size: var(--fs-0); color: var(--ink-faint); }
 
 .preserve {
   position: relative;
@@ -671,9 +670,13 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
 }
 .hw-copy strong { color: var(--ink-strong); }
 .modal-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+/* One geometry for every dialog action. The toolkit's .cta/.btn carry
+   block margins (margin: var(--sp-2) 0); left half-killed they made the
+   two buttons stretch to equal OUTER heights and render different boxes
+   — zero them all here so the borders line up. */
 .modal-actions button {
   flex: 1 1 0; min-width: 0;
-  padding: var(--sp-2) var(--sp-2);
+  margin: 0;
 }
 .modal-actions .cta { width: auto; margin-top: 0; }
 
