@@ -34,7 +34,8 @@ def console_run(command: str, timeout: int = 120):
     """_console_run with a UNIQUE marker: the upstream helper stamps RC<time>,
     so commands sent within one second share markers and a stale echo can
     satisfy expect() early — silently dropping chunks (observed on theme push)."""
-    import pexpect, time as _t
+
+    import pexpect
     marker = f"PUSHRC{console_run.n}::"
     console_run.n += 1
     child.sendline(f"{command}; echo {marker}$?")
