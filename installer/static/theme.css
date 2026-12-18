@@ -32,6 +32,10 @@
   color-scheme: light;         /* form widgets must not paint dark */
 }
 
+/* The installer JS toggles .hidden everywhere (modal, warnings, panels);
+   the toolkit has no opinion about it, so the contract lives here. */
+.hidden { display: none !important; }
+
 ::-webkit-scrollbar-thumb { background: var(--line-soft); }
 ::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); }
 
