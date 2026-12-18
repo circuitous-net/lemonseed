@@ -37,7 +37,7 @@
    the same warm paper ramp so surfaces and borders stay in step.
    Accent pens: blue→ballpoint, red→red-ink, green/emerald→stamp-ok. */
 :root {
-  --color-base-0: #fffdf8;
+  --color-base-0: #f9f3e3;       /* chrome surfaces (sidebar rail) — paper, not white */
   --color-base-50: #fbf6ea;      /* paper-raised — main chat surface */
   --color-base-100: #f6efdd;     /* paper — page ground */
   --color-base-200: #eee4cc;
@@ -110,6 +110,46 @@
   --radius-xl: 4px;
   --radius-2xl: 6px;
   --radius-3xl: 8px;
+
+  /* THE override point that actually drives OWUI's utilities: their
+     Tailwind build compiles bg-base-N to var(--app-base-N, <default>),
+     not var(--color-base-N). Without this scale the theme only half-
+     applies (the cream seen elsewhere is inherited body paint).
+     Values mirror --color-base-*. */
+  --app-base-0: #f9f3e3;
+  --app-base-50: #fbf6ea;
+  --app-base-100: #f6efdd;
+  --app-base-200: #eee4cc;
+  --app-base-300: #d9cdb0;
+  --app-base-400: #a39b87;
+  --app-base-500: #6b675c;
+  --app-base-600: #55534d;
+  --app-base-700: #46443d;
+  --app-base-800: #3a3830;
+  --app-base-850: #322f29;
+  --app-base-900: #2b2a26;
+  --app-base-950: #1c1b18;
+  --app-base-1000: #000000;
+
+  /* the secondary scale utilities resolve through too */
+  --app-gray-0: var(--app-base-0);
+  --app-gray-50: var(--app-base-50);
+  --app-gray-100: var(--app-base-100);
+  --app-gray-200: var(--app-base-200);
+  --app-gray-300: var(--app-base-300);
+  --app-gray-400: var(--app-base-400);
+  --app-gray-500: var(--app-base-500);
+  --app-gray-600: var(--app-base-600);
+  --app-gray-700: var(--app-base-700);
+  --app-gray-800: var(--app-base-800);
+  --app-gray-850: var(--app-base-850);
+  --app-gray-900: var(--app-base-900);
+  --app-gray-950: var(--app-base-950);
+
+  /* accent pens through the same mechanism */
+  --app-blue-600: #1e3fa8;
+  --app-red-600: #7a2015;
+  --app-green-600: #2f6b2f;
 }
 
 /* --- dark: carbon paper ------------------------------------------ */

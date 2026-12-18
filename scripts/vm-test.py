@@ -354,20 +354,29 @@ def _gpu_hostdev_xml(variant: str) -> str:
         drv = Path(f"/sys/bus/pci/devices/{dev}/driver")
         if drv.resolve().name != "vfio-pci" if drv.exists() else True:
             fail(f"{dev} is not on vfio-pci — run: sudo {script} {variant}")
+    # Guest-side addressing: the card's functions belong together as one
+    # device — slot 0x00 on the root-port bus, function = source order,
+    # multifunction='on' when there is more than one (VGA + HDMI audio).
     lines = ["", f"    <!-- GPU passthrough ({variant}): pcie-root-port first, then the dGPU. -->",
-             "    <controller type='pci' model='pcie-root-port'/>"]
-    for dev in devs:
+             "    <controller type='pci' index='1' model='pcie-root-port'/>"]
+    for i, dev in enumerate(devs):
         dom, bus, slot_fn = dev.split(":")
         slot, fn = slot_fn.split(".")
         fn_addr = "0x" + (fn or "0")
         pci_addr = (
             f"domain='0x{dom}' bus='0x{bus}' slot='0x{slot}' function='{fn_addr}'"
         )
+        multi = " multifunction='on'" if len(devs) > 1 and i == 0 else ""
+        guest_addr = (
+            f"<address type='pci' domain='0x0000' bus='0x01' slot='0x00' "
+            f"function='0x{i:x}'{multi}/>"
+        )
         lines.append(
             "    <hostdev mode='subsystem' type='pci' managed='yes'>\n"
             "      <source>\n"
             f"        <address {pci_addr}/>\n"
             "      </source>\n"
+            f"      {guest_addr}\n"
             "    </hostdev>")
     return "\n".join(lines) + "\n"
 
