@@ -196,6 +196,12 @@ body {
    dialogs and cards inherit the same texture, which is correct here. */
 .app .bg-base-0 { background-color: transparent !important; }
 
+/* Upstream renders a fixed legibility scrim over every background image
+   (from-base-0/95 -> to-base-0/80) with no setting to disable it — traced
+   to the hardcoded template pair in _app/immutable/chunks/D8frdpU6.js.
+   At 95% opacity it masks our paper tile almost entirely, so drop it. */
+.app div[class*="from-base-0/95"][class*="to-base-0/80"] { opacity: 0; }
+
 /* --- drafted boxes: the toolkit panel look --------------------------
    White paper-raised fill, hairline rules that overshoot their corners
    (ui-toolkit .panel construction: ::before carries top+bottom, ::after
