@@ -479,9 +479,16 @@ def enrich_open_webui_secrets() -> dict[str, str]:
         "WEBUI_NAME": "Lemonseed",
         "OFFLINE_MODE": "True",
         "ENABLE_VERSION_UPDATE_CHECK": "False",
-        # Instance defaults: no update toasts, no "What's New" modal on login.
+        # Instance defaults: no update toasts, no "What's New" modal on login,
+        # and the paper tile as the chat background (OWUI paints it itself;
+        # our CSS body rule is only a fallback for logged-out pages).
+        # https://docs.openwebui.com/features/administration/interface-defaults/
         "DEFAULT_INTERFACE_SETTINGS": json.dumps(
-            {"showUpdateToast": False, "showChangelog": False}
+            {
+                "showUpdateToast": False,
+                "showChangelog": False,
+                "backgroundImageUrl": "/static/images/paper-tile.jpg",
+            }
         ),
         # Secret *storage* only (policy resolver + lemond consumers read it
         # here); _write_container_env keeps it out of the OWUI environment.

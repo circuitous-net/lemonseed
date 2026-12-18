@@ -189,3 +189,50 @@ body {
   background-image: url("/static/images/paper-tile.jpg");
   background-repeat: repeat;
 }
+
+/* --- drafted boxes: the toolkit panel look --------------------------
+   White paper-raised fill, hairline rules that overshoot their corners
+   (ui-toolkit .panel construction: ::before carries top+bottom, ::after
+   left+right). Applied to the two "your words" surfaces: the composer
+   and the user's own chat bubbles. Assistant replies stay unboxed so
+   the page still reads as one document. */
+#message-input-container,
+.chat-user .rounded-3xl {
+  position: relative;
+  background-color: var(--color-base-50) !important;
+  border-radius: 0 !important;
+}
+.dark #message-input-container,
+.dark .chat-user .rounded-3xl {
+  background-color: var(--color-base-100) !important;
+}
+#message-input-container { box-shadow: none !important; }
+
+#message-input-container::before,
+#message-input-container::after,
+.chat-user .rounded-3xl::before,
+.chat-user .rounded-3xl::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+/* top+bottom rules, extended past the corners */
+#message-input-container::before,
+.chat-user .rounded-3xl::before {
+  top: 0; bottom: 0;
+  left: calc(-1 * var(--tick, 7px));
+  right: calc(-1 * var(--tick, 7px));
+  border-top: 1.5px solid var(--color-base-600);
+  border-bottom: 1.5px solid var(--color-base-600);
+}
+/* left+right rules, extended past the corners */
+#message-input-container::after,
+.chat-user .rounded-3xl::after {
+  left: 0; right: 0;
+  top: calc(-1 * var(--tick, 7px));
+  bottom: calc(-1 * var(--tick, 7px));
+  border-left: 1.5px solid var(--color-base-600);
+  border-right: 1.5px solid var(--color-base-600);
+}
+/* the composer is dense; keep its interior from touching the rules */
+#message-input-container { padding-top: var(--sp-2); }
