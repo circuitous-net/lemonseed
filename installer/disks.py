@@ -249,6 +249,25 @@ def _is_usb(tran: str, device: Path) -> bool:
         return False
 
 
+def _disk_kind(name: str, tran: str, sysdev: Path) -> str:
+    """Rough human type for the picker: one of SSD / HDD / eMMC / USB.
+
+    Only used for labelling — eligibility is decided by the separate
+    _is_usb/_is_emmc checks above.
+    """
+    if _is_emmc(name, tran):
+        return "eMMC"
+    if _is_usb(tran, sysdev):
+        return "USB"
+    rotational = sysdev / "queue" / "rotational"
+    try:
+        return "HDD" if rotational.read_text().strip() == "1" else "SSD"
+    except OSError:
+        # No queue file (rare): NVMe devices are always SSDs, everything
+        # else gets the honest fallback.
+        return "SSD" if name.startswith("nvme") else "HDD"
+
+
 def _installer_backing_devices() -> set[str]:
     """Block devices hosting the live ISO / rootfs (must not be wiped)."""
     banned: set[str] = set()
@@ -536,6 +555,7 @@ def list_candidate_disks() -> list[dict[str, Any]]:
                 "size_bytes": size,
                 "model": (node.get("model") or "").strip() or None,
                 "serial": (node.get("serial") or "").strip() or None,
+                "kind": _disk_kind(name, tran, sysdev),
                 "tran": tran or None,
                 "eligible": eligible,
                 "ineligible_reasons": reasons,

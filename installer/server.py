@@ -227,9 +227,8 @@ INDEX_HTML = """<!DOCTYPE html>
     <header class="brand">
       <div class="brand-mark">
         <img class="logo" src="/static/brand/lemon-128.png" width="52" height="52" alt="" />
-        <span class="wordmark">LEMONSEED</span>
+        <h1 class="wordmark">Install Lemonseed</h1>
       </div>
-      <h1>Install</h1>
       <p class="lede">Choose a disk, confirm, and we’ll set up this machine.</p>
     </header>
 
@@ -309,7 +308,7 @@ INDEX_HTML = """<!DOCTYPE html>
                autocomplete="off" autocapitalize="off" spellcheck="false" />
         <p id="dev-error" class="err hidden"></p>
         <div class="modal-actions">
-          <button id="dev-cancel" type="button">Cancel</button>
+          <button id="dev-cancel" type="button" class="btn">Cancel</button>
           <button id="dev-ok" type="button" class="cta">Use this URL</button>
         </div>
       </div>
@@ -333,8 +332,8 @@ INDEX_HTML = """<!DOCTYPE html>
         </p>
         <p id="hw-error" class="err hidden"></p>
         <div class="modal-actions">
-          <button id="hw-copy" type="button">Copy</button>
-          <button id="hw-regen" type="button">Generate again</button>
+          <button id="hw-copy" type="button" class="btn">Copy</button>
+          <button id="hw-regen" type="button" class="btn">Generate again</button>
           <button id="hw-continue" type="button" class="cta">Continue</button>
         </div>
       </div>

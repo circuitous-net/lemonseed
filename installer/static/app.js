@@ -145,12 +145,16 @@
     selected = (payload.default && payload.default.path) || eligible[0].path;
     selectedDisk = eligible.find((d) => d.path === selected) || eligible[0];
 
-    for (const d of eligible) {
+    // "1: 238 GB SSD Storage / MODEL · SN: …" — index + size + type lead so
+    // the choice reads at a glance; model and serial are the fine print.
+    eligible.forEach((d, i) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "disk" + (d.path === selected ? " selected" : "");
-      btn.innerHTML = `<div class="title">${d.model || d.name}</div>
-        <div class="meta">${d.path} · ${fmtSize(d.size_bytes)}${d.serial ? " · " + d.serial : ""}</div>`;
+      const ident = [d.model || d.path, d.serial ? "SN: " + d.serial : ""]
+        .filter(Boolean).join(" · ");
+      btn.innerHTML = `<div class="title">${i + 1}: ${fmtSize(d.size_bytes)} ${d.kind || "SSD"} Storage</div>
+        <div class="meta">${ident}</div>`;
       btn.addEventListener("click", () => {
         selected = d.path;
         selectedDisk = d;
@@ -166,7 +170,7 @@
         updateWarn(d);
         updatePreserve(d);
       }
-    }
+    });
 
     if (blocked.length) {
       const note = document.createElement("p");
