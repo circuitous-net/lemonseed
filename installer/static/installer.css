@@ -87,7 +87,7 @@
 
 /* Turn this on to follow the system instead of staying on paper:
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { /* same declarations as above */ }
+  :root:not([data-theme="light"]) { [ same declarations as above ] }
 }
 */
 
