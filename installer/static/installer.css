@@ -325,7 +325,7 @@ ol.typed li::marker { font-weight: bold; }
   border: 1px solid var(--ink-line);
   background: var(--paper-raised);
   cursor: pointer;
-  font-family: var(--font-display); font-size: inherit;
+  font-family: var(--font-body); font-size: inherit;
   color: var(--pencil); text-align: center;
 }
 .btn.block { display: block; width: 100%; }
@@ -499,7 +499,7 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
   --line: var(--line-soft);
   --radius: 0;                 /* the paper language has no rounding */
   --font: var(--font-body);
-  --font-mono: var(--font-display);
+  --font-mono: var(--font-body);   /* data/mono text is body mono, never display */
   --success: var(--stamp-ok);
   --warn-bg: transparent;
   --warn-ink: var(--red-ink);
@@ -626,7 +626,7 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
 .row select { border-radius: 0; }
 .row input[type="url"] {
   width: 13rem;
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-size: var(--fs-0);
 }
 
@@ -669,7 +669,7 @@ table.greenbar tbody tr:nth-child(even) { background-color: var(--bar-even); }
   border: 1px solid var(--ink-line);
   background: var(--paper);
   color: var(--ink-strong);
-  font-family: var(--font-display);
+  font-family: var(--font-body);   /* a generated secret is data, not display type */
 }
 .hw-secret { margin-bottom: var(--sp-3); user-select: all; word-break: break-word; }
 .hw-input { width: 100%; margin-bottom: var(--sp-3); font-size: 1.05rem; }

@@ -173,7 +173,8 @@ fi
 VIRTFS_ARGS=()
 if [[ -n "${OWUI_TAR}" && -f "${OWUI_TAR}" ]]; then
   mkdir -p "${VIRTFS_DIR}"
-  rm -f "${VIRTFS_DIR}/open-webui-v0.11.0.tar" "${VIRTFS_DIR}/open-webui.tar"
+  # Clear any stale export name (older pins shipped versioned tarball names).
+  find "${VIRTFS_DIR}" -maxdepth 1 -name 'open-webui*.tar' -delete
   # Prefer a real inode in the share — guest 9p cannot follow host symlinks
   # that point outside the exported tree.
   if ln "${OWUI_TAR}" "${VIRTFS_DIR}/open-webui.tar" 2>/dev/null; then
@@ -913,6 +914,13 @@ assert isinstance(schema, int) and schema >= 4, f"expected cp schema >= 4, got {
 '
 
 echo "==> Checking /api/modules (OWUI lifecycle; wait for http_ready)"
+# The expected OWUI pin comes from the pins file — the same source the image
+# build consumes — so a bump never desyncs this assertion again (M13's move to
+# v0.14.0 left the old hard-coded v0.11 check failing here).
+pins_json="${ROOT}/control-plane/container-images.json"
+[[ -f "${pins_json}" ]] || { echo "missing ${pins_json}" >&2; exit 1; }
+OWUI_PIN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["open_webui"]["tag"])' "${pins_json}")"
+[[ "${OWUI_PIN}" == v* ]] || { echo "unexpected open_webui tag in pins: '${OWUI_PIN}'" >&2; exit 1; }
 # First boot may pull a multi-GB image; use remaining QEMU_API_TIMEOUT budget.
 owui_deadline=$((deadline))
 owui_ready_json=""
@@ -921,8 +929,8 @@ while (( SECONDS < owui_deadline )); do
   modules_json="$(poll_http "/api/modules" 5 "${COOKIE_JAR}" "${AUTH_HOST}" 2>/dev/null || true)"
   if [[ -n "${modules_json}" ]]; then
     set +e
-    echo "${modules_json}" | python3 -c '
-import json, sys
+    echo "${modules_json}" | OWUI_PIN="${OWUI_PIN}" python3 -c '
+import json, os, sys
 raw = sys.stdin.read()
 try:
     data = json.loads(raw)
@@ -935,9 +943,10 @@ except ValueError:
     sys.exit(2)
 owui = data.get("open_webui") or {}
 image = str(owui.get("image") or "")
+expected_tag = os.environ.get("OWUI_PIN", "")
 assert "state" in owui, data
 assert owui.get("path") == "/?embed=1", data
-assert ":v0.11." in image, ("expected OWUI v0.11.x pin", image, data)
+assert image.endswith(":" + expected_tag), ("expected OWUI pin %s" % expected_tag, image, data)
 assert ":latest" not in image and ":main" not in image, image
 if owui.get("http_ready") is True or owui.get("state") == "ready":
     print("OK: open_webui state=%r image=%r http_ready=%r" % (
@@ -974,7 +983,7 @@ sys.exit(2)
 done
 
 if [[ -z "${owui_ready_json}" ]]; then
-  echo "Timed out waiting for Open WebUI http_ready (image pin v0.11.x)" >&2
+  echo "Timed out waiting for Open WebUI http_ready (image pin ${OWUI_PIN})" >&2
   curl -fsS --max-time 5 "http://127.0.0.1:${HOST_PORT}/api/modules" >&2 || true
   tail -80 "${LOG}" >&2 || true
   exit 1
@@ -1255,8 +1264,8 @@ fi
 echo "==> Settings page: one Chat panel with Status + Controls"
 if printf '%s' "$(curl -fsS --max-time 30 -b "${COOKIE_JAR}" \
     --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
-    "http://${AUTH_HOST}:${HOST_PORT}/settings/content")" | python3 -c '
-import sys
+    "http://${AUTH_HOST}:${HOST_PORT}/settings/content")" | OWUI_PIN="${OWUI_PIN}" python3 -c '
+import os, sys
 html = sys.stdin.read()
 
 
@@ -1276,8 +1285,11 @@ for missing in ("id=\"owui-state\"", "id=\"owui-apply\"", "id=\"owui-reset\"",
         fail("missing " + missing)
 # The two Status rows must carry real facts, not placeholders. On the appliance
 # docker answers and the boot reconcile has already reported ok by this point.
-if "Open WebUI v0.11." not in html:
-    fail("status row must name the Open WebUI version")
+# The version string is the pin from container-images.json (OWUI_PIN env), so a
+# bumped pin cannot desync this check either.
+owui_version = "Open WebUI %s" % os.environ.get("OWUI_PIN", "")
+if owui_version not in html:
+    fail("status row must name the Open WebUI version (%s)" % owui_version)
 if "id=\"owui-config-state\">updated " not in html:
     fail("configuration row must carry a reconcile stamp")
 if "/?embed=1" in html:
@@ -2828,6 +2840,85 @@ grep -qE '^\s*--(accent|primary)' /tmp/qemu-theme.css || {
   echo "the theme served by nginx has no palette variables" >&2; exit 1
 }
 echo "OK: open endpoints answer, including the shared theme"
+
+# ===========================================================================
+# mDNS: avahi-daemon liveness + a real presence on the VM network.
+#
+# Regression guard for the Dec-19 installer failure: avahi is Type=dbus, so
+# the unit can sit green ("Started") while its daemon process is dead — the
+# implicit ordering only waits for dbus.socket, which listens before the
+# broker takes over. Assert liveness itself (pidfile process + bus name),
+# that the restart policy is actually on the unit, and that the daemon has
+# joined the mDNS group, holds a :5353 socket and answers its own hostname.
+# The QEMU harness runs one guest on an isolated SLIRP net, so anything
+# answering here is ours (the libvirt vm-test runs must mind other VMs on
+# the same subnet before trusting an mDNS answer's provenance).
+#
+# Both remote scripts ship as heredocs piped to `bash -s` over the debug
+# ssh — multiline quoting inside a $( ) substitution has bitten this suite
+# before, and a quoted heredoc delimiter is opaque to the local parser.
+# ===========================================================================
+if [[ "${SMOKE_SKIP_BOOT:-0}" == "1" ]]; then
+  echo "OK: skip-boot — avahi liveness is asserted by the full-boot QEMU run"
+else
+echo "==> Avahi: daemon liveness (unit state alone is not enough)"
+smoke_ssh() {
+  ssh -i "${ROOT}/keys/qemu/smoke-ssh-ed25519" \
+    -p "${QEMU_SSH_HOST_PORT:-19222}" \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o ConnectTimeout=5 -o LogLevel=ERROR root@127.0.0.1 "$@"
+}
+ssh_up=""
+for _ in $(seq 1 12); do
+  if smoke_ssh true 2>/dev/null; then ssh_up=1; break; fi
+  sleep 10
+done
+[[ -n "${ssh_up}" ]] || { echo "smoke SSH never came up (test image only)" >&2; exit 1; }
+
+cat > /tmp/qemu-avahi-liveness.sh <<'REMOTE'
+state=$(systemctl is-active avahi-daemon.service) || true
+if [ "$state" != "active" ]; then echo "unit state: $state"; exit 1; fi
+restart=$(systemctl show -p Restart --value avahi-daemon.service)
+if [ "$restart" != "always" ]; then echo "Restart policy: $restart (want always)"; exit 1; fi
+pid=$(cat /run/avahi-daemon/pid 2>/dev/null || true)
+if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+  echo "pidfile process missing or dead (pid: ${pid:-unset})"; exit 1
+fi
+if ! busctl status org.freedesktop.Avahi >/dev/null 2>&1; then
+  echo "org.freedesktop.Avahi is not owned on the system bus"; exit 1
+fi
+echo alive
+REMOTE
+if ! avahi_state="$(smoke_ssh bash -s < /tmp/qemu-avahi-liveness.sh)"; then
+  echo "avahi-daemon liveness failed over smoke SSH:" >&2
+  printf '%s\n' "$avahi_state" >&2
+  exit 1
+fi
+echo "OK: unit active, Restart=always, pidfile process ${avahi_state} and bus name owned"
+
+echo "==> Avahi: mDNS listening on the VM network and answering its own name"
+mdns_name="$(smoke_ssh 'cat /etc/hostname' | tr -d '\r\n')"
+[[ -n "${mdns_name}" ]] || { echo "could not read the guest hostname" >&2; exit 1; }
+# The daemon must have joined the mDNS multicast group (little-endian in
+# /proc/net/igmp: FB0000E0 = 224.0.0.251) and hold a UDP :5353 socket
+# (hex port 14E9), then answer its own registered name.
+cat > /tmp/qemu-avahi-mdns.sh <<REMOTE
+grep -q 'FB0000E0' /proc/net/igmp || { echo 'no IPv4 mDNS group membership'; exit 1; }
+grep -qi ':14E9 ' /proc/net/udp || { echo 'no UDP 5353 socket'; exit 1; }
+timeout 15 avahi-resolve -n '${mdns_name}.local' 2>/dev/null
+REMOTE
+if ! avahi_wire="$(smoke_ssh bash -s < /tmp/qemu-avahi-mdns.sh)"; then
+  echo "mDNS wire check failed for ${mdns_name}.local:" >&2
+  printf '%s\n' "$avahi_wire" >&2
+  exit 1
+fi
+resolved_addr="$(printf '%s\n' "$avahi_wire" | tail -n1 | awk '{print $NF}')"
+[[ "${resolved_addr}" == *.* || "${resolved_addr}" == *:* ]] || {
+  echo "avahi-resolve did not return an address: ${avahi_wire}" >&2
+  exit 1
+}
+echo "OK: mDNS group joined, :5353 bound, ${mdns_name}.local resolves to ${resolved_addr}"
+fi
 
 if [[ "${E2E_CHAT}" == "1" ]]; then
   echo "==> M6.5 e2e: pick Gemma + pull/load the model (state=ready)"

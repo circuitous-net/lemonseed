@@ -98,7 +98,7 @@ h1 { margin: var(--sp-2) 0 var(--sp-1); }
    label next to an uppercase value read as a font mismatch (M12 review). */
 .name { color: var(--ink-faint); font-size: var(--fs-1); }
 .state {
-  font-family: var(--font-display);
+  font-family: var(--font-body);   /* status chips are data, not titles */
   letter-spacing: 0.12em; text-transform: uppercase;
 }
 .state.ok { color: var(--stamp-ok); }
@@ -220,7 +220,7 @@ input:focus-visible, select:focus-visible {
 .frame-fallback {
   position: absolute; inset: 0; display: flex; align-items: center;
   justify-content: center; padding: var(--sp-4); text-align: center;
-  color: var(--ink-faint); font-family: var(--font-display); z-index: 2;
+  color: var(--ink-faint); font-family: var(--font-body); z-index: 2;
 }
 .frame-fallback.hidden { display: none; }
 
@@ -560,7 +560,7 @@ td.col-email { color: var(--ink-faint); }
   margin-top: var(--sp-2); padding: 0.4rem 1ch;
   border: 1px solid var(--ink-line);
   background: transparent; color: var(--pencil);
-  font-family: var(--font-display); font-size: var(--fs-2); cursor: pointer;
+  font-family: var(--font-body); font-size: var(--fs-2); cursor: pointer;
 }
 .cp-down button:hover {
   border-color: var(--pencil); background: transparent;

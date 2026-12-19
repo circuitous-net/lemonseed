@@ -429,13 +429,22 @@ in
   };
 
   systemd.services.avahi-daemon = {
-    after = [ "network-online.target" ];
+    # dbus.service (not just dbus.socket): the implicit Type=dbus ordering
+    # only waits for dbus.socket, which listens before the broker is ready —
+    # a daemon exec'd into that window loses its bus connection during the
+    # broker handoff and exits cleanly (the Dec-19 installer boot lost
+    # lemonseed.local exactly this way, with the unit still reading green).
+    after = [ "network-online.target" "dbus.service" ];
     wants = [ "network-online.target" ];
     serviceConfig = {
       ExecStartPre = [ "${avahiConf}/bin/lemonseed-avahi-conf" ];
       ExecStart = lib.mkForce [
         "${config.services.avahi.package}/sbin/avahi-daemon --syslog -f /run/lemonseed/avahi-daemon.conf"
       ];
+      # A clean exit is a failure for us (Type=dbus units can sit green while
+      # the daemon is dead), so always restart — on-failure misses it.
+      Restart = "always";
+      RestartSec = "3s";
     };
   };
 
