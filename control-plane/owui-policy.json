@@ -93,6 +93,12 @@
         "cadence": "at_boot",
         "reason": "The control plane holds a machine key and members can mint their own."
       },
+      "auth.enable_reauthentication": {
+        "value": false,
+        "mode": "managed",
+        "cadence": "at_boot",
+        "reason": "OWUI 0.14+ requires recent interactive auth to mint API keys; the service identity signs in via trusted headers and has no password, so that check can never pass. The appliance gates every OWUI session behind the control-plane edge instead."
+      },
       "auth.api_key.endpoint_restrictions": {
         "value": true,
         "mode": "managed",

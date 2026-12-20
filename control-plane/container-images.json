@@ -1,23 +1,23 @@
 {
   "litellm": {
     "name": "ghcr.io/berriai/litellm",
-    "tag": "v1.108.3",
-    "digest": "sha256:f14d0a035d84d1a8bc98538faf5999e456641fd4cfa191822fd4be1934c1f4f6"
+    "tag": "v1.114.2",
+    "digest": "sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3"
   },
   "open_webui": {
     "name": "ghcr.io/open-webui/open-webui",
-    "tag": "v0.14.0",
-    "digest": "sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10"
+    "tag": "v0.14.3",
+    "digest": "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
   },
   "postgres": {
     "name": "pgvector/pgvector",
     "tag": "pg16",
-    "digest": "sha256:ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b"
+    "digest": "sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30"
   },
   "valkey": {
     "name": "valkey/valkey",
     "tag": "8-alpine",
-    "digest": "sha256:e0eb7c480958d32bdc4357a74bdd70653ae15f2f9b4c93c4a5a9fad1dc471c84"
+    "digest": "sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f"
   },
   "hello_world": {
     "name": "traefik/whoami",

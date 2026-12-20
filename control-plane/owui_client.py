@@ -310,6 +310,12 @@ class OwuiClient:
                 self.api_key = previous
         data = result.get("data")
         key = str(data["api_key"]) if isinstance(data, dict) and data.get("api_key") else None
+        if not key:
+            # A silent falsy return here reads as "not yet ready" upstream and is
+            # retried forever (the 0.14.x reauthentication_required regression
+            # hid behind this for a full smoke window). Surface the refusal.
+            print(f"owui apikey.create refused: status={result.get('status')} "
+                  f"error={result.get('error')!r}", flush=True)
         if key:
             self.api_key = key
             if self.on_remint:

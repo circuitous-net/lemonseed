@@ -22,13 +22,13 @@ let
     imageName = imagePins.postgres.name;
     imageDigest = imagePins.postgres.digest;
     finalImageTag = imagePins.postgres.tag;
-    hash = "sha256-U6UYjiGamk4h4XhBcg2uT7KsabAiL2huXshsE2mKiKc=";
+    hash = "sha256-M7Y0RTQlW/4oVo7NhvHPsrrkE6KIvZhfk/RmKJ/9tes=";
   };
   valkeyTar = pullImage {
     imageName = imagePins.valkey.name;
     imageDigest = imagePins.valkey.digest;
     finalImageTag = imagePins.valkey.tag;
-    hash = "sha256-cooDV26PtwfximfR/1zOReap5b7MTsIvZNxrcmIvYAM=";
+    hash = "sha256-qQK/BJRiCnm+yPYsrDfG+aR8/nOkmDX0qKCR7AO4Cog=";
   };
 
   # M9 P2: the hello-world module image (traefik/whoami), so the QEMU smoke can

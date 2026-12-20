@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import sys
 import tempfile
@@ -278,6 +279,35 @@ class SupervisorTests(unittest.TestCase):
             litellm.supervise_litellm_once()
             litellm.supervise_litellm_once()
         self.assertEqual(litellm._state[litellm.LITELLM_CONTAINER]["state"], "starting")
+        rm_calls = [c for c in docker.call_args_list if c.args[0][:2] == ["rm", "-f"]]
+        self.assertEqual(rm_calls, [])
+
+    def test_write_config_is_world_readable_for_nonroot_image(self) -> None:
+        litellm.write_config(litellm.render_config("m1", filtered_enabled=True))
+        mode = stat.S_IMODE(self.config_path.stat().st_mode)
+        self.assertEqual(mode, 0o644)
+
+    def test_mode_floor_upgrades_legacy_0600_file_without_recreate(self) -> None:
+        # An appliance that rendered its config under a root-running litellm
+        # image owns a 0600 file; content is unchanged so write_config never
+        # fires, and the nonroot v1.11x+ image crash-loops until readable.
+        self.config_path.write_text(litellm.render_config("m1", filtered_enabled=True))
+        os.chmod(self.config_path, 0o600)
+        litellm._set_applied_hash(litellm.config_fingerprint())
+        litellm._state[litellm.LITELLM_CONTAINER] = {
+            "state": "starting",
+            "since": litellm.time.monotonic(),
+        }
+        running = mock.Mock(returncode=0, stdout="true", stderr="")
+        with (
+            self._model("m1"),
+            mock.patch.object(litellm, "_container_running", return_value=True),
+            mock.patch.object(litellm, "_port_open", return_value=False),
+            mock.patch.object(litellm, "_docker", return_value=running) as docker,
+        ):
+            litellm.supervise_litellm_once()
+        mode = stat.S_IMODE(self.config_path.stat().st_mode)
+        self.assertEqual(mode, 0o644)
         rm_calls = [c for c in docker.call_args_list if c.args[0][:2] == ["rm", "-f"]]
         self.assertEqual(rm_calls, [])
 

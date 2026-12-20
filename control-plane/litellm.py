@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
+import stat
 import threading
 import time
 from pathlib import Path
@@ -207,7 +208,11 @@ def write_config(content: str) -> None:
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG_PATH.with_suffix(".tmp")
     tmp.write_text(content, encoding="utf-8")
-    os.chmod(tmp, 0o600)
+    # 0644, not 0600: the litellm image switched its runtime user from root to
+    # uid 65532 (nonroot) at v1.11x, and a 0600 root-owned bind mount is then
+    # unreadable — the proxy crash-loops on PermissionError before serving.
+    # The file stays protected by /var/lib/lemonseed being root-only.
+    os.chmod(tmp, 0o644)
     tmp.replace(CONFIG_PATH)
 
 
@@ -395,6 +400,22 @@ def supervise_litellm_once() -> None:
             model_id, filtered_enabled=True, mcp_servers=_module_contributions()
         )
         current_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        # Mode floor for files rendered before the 0644 fix: content may be
+        # unchanged (so write_config never fires) while the nonroot litellm
+        # image still crash-loops on a 0600 bind mount. Docker's restart
+        # re-reads it, so fixing the mode alone recovers the container.
+        try:
+            mode = stat.S_IMODE(CONFIG_PATH.stat().st_mode)
+        except FileNotFoundError:
+            pass  # first boot: write_config below creates it at the right mode
+        else:
+            if (mode & 0o444) != 0o444:
+                try:
+                    os.chmod(CONFIG_PATH, 0o644)
+                except OSError as exc:
+                    state["state"] = "error"
+                    state["error"] = f"cannot fix config mode: {exc}"
+                    return
         if config_fingerprint() != current_hash:
             try:
                 write_config(content)

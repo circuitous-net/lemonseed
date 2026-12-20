@@ -1117,6 +1117,7 @@ curl -fsS --max-time 10 "http://127.0.0.1:${HOST_PORT}/_app/version.json" \
 echo "==> OWUI policy: waiting for reconcile gate (owui_policy.ok)"
 policy_ok=false
 policy_deadline=$((SECONDS + 300))
+: > /tmp/qemu-owui-policy-samples.jsonl
 while (( SECONDS < policy_deadline )); do
   modules_json="$(poll_http "/api/modules" 5 "${COOKIE_JAR}" "${AUTH_HOST}" 2>/dev/null || true)"
   if [[ -n "${modules_json}" ]] && printf '%s' "${modules_json}" | python3 -c '
@@ -1124,24 +1125,37 @@ import json, sys
 owui = (json.load(sys.stdin).get("open_webui") or {})
 p = owui.get("owui_policy") or {}
 missing = [k for k in ("manifest_version", "ok", "key_ready", "lkg_at") if not p.get(k)]
+print(json.dumps({"t": __import__("time").time(), "owui_version": owui.get("version"),
+                  **{k: p.get(k) for k in ("state","ok","key_ready","lkg_at",
+                      "manifest_version","last_error","manifest_error","last_reconciled")},
+                  "drift_summary": {k: v for k, v in (p.get("drift") or {}).items() if k != "entries"},
+                  "entries": (p.get("drift") or {}).get("entries", [])}),
+      file=sys.stderr)
 if missing:
-    diag = {k: p.get(k) for k in ("state", "ok", "key_ready", "lkg_at", "manifest_version",
-                                  "last_error", "manifest_error", "owui_version",
-                                  "last_reconciled")}
-    print("owui_policy not settled yet, missing/false: %r diag: %r" % (missing, diag),
-          file=sys.stderr)
     sys.exit(1)
 assert p["manifest_version"] == 1, p
 assert p["ok"] is True, p
 summary = {k: v for k, v in (p.get("drift") or {}).items() if k != "entries"}
 print("gate ok: manifest=%r key_ready=%r lkg_at=%r drift=%r" % (
     p["manifest_version"], p["key_ready"], p["lkg_at"], summary), file=sys.stderr)
-' 2>/tmp/qemu-owui-policy.err; then
+' 2>>/tmp/qemu-owui-policy-samples.jsonl; then
     policy_ok=true
     break
   fi
   sleep 5
 done
+tail -1 /tmp/qemu-owui-policy-samples.jsonl | python3 -c '
+import json, sys
+line = sys.stdin.read().strip()
+if line:
+    s = json.loads(line)
+    print("final policy sample: version=%r key_ready=%r last_reconciled=%r drift=%r"
+          % (s.get("owui_version"), s.get("key_ready"), s.get("last_reconciled"),
+             s.get("drift_summary")), file=sys.stderr)
+    for e in s.get("entries", []):
+        if "api_key" in json.dumps(e) or e.get("state") not in ("ok",):
+            print("entry:", json.dumps(e), file=sys.stderr)
+' || true
 if [[ "${policy_ok}" != "true" ]]; then
   echo "Timed out waiting for open_webui.owui_policy.ok=True" >&2
   cat /tmp/qemu-owui-policy.err >&2 || true
@@ -3104,20 +3118,44 @@ PY
     done
     echo "DEBUG owui registry ($(printf '%s' "${registry}" | wc -c) bytes): $(head -c 300 <<< "${registry}")"
     if ! printf '%s' "${registry}" | grep -q 'Lemonseed AI'; then
+      # Member-scoped [] cannot distinguish "no rows in the DB" from "rows exist
+      # but this member can't see them" — dump both before failing.
+      echo "== registry as admin/service identity (trusted headers, inside guest)" >&2
+      gpu_ssh 'P=$(docker ps --format "{{.Names}} {{.Ports}}" | grep -i open-webui | head -1; echo "$P"); UP=$(docker port $(docker ps --format "{{.Names}}" | grep -i open-webui | head -1) 8080/tcp | sed "s/.*://;s/ .*//" | head -1); echo "owui container: $P"; curl -s --max-time 10 "http://127.0.0.1:${UP}/api/v1/models" -H "X-Forwarded-Email: service@lemonseed.local" -H "X-Forwarded-Name: Service" -H "X-Forwarded-Role: admin" | head -c 600; echo' >&2 || true
+      gpu_ssh 'docker ps --format "{{.Names}} {{.Status}}" | grep -iE "litellm|open-webui"' >&2 || true
+      echo "== lemonseed-litellm last log lines (crash-loop evidence)" >&2
+      gpu_ssh 'docker logs --tail 25 lemonseed-litellm 2>&1' >&2 || true
       echo "FAIL: OWUI model registry has no Lemonseed entity after 120s" >&2
       exit 1
     fi
     # Capture the status; a bare `curl -f` 401 here reads as an unrelated
     # auth failure when the real cause is upstream (LiteLLM/OWUI on 47.x).
+    # Chat by the row's ID, not its display name: OWUI 0.14 resolves
+    # chat/completions strictly against the merged registry ids (the row is
+    # visible under name "Lemonseed AI" but ids are what the picker sends).
+    model_id="$(printf '%s' "${registry}" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+rows = d.get("data") or []
+match = [r for r in rows if (r.get("name") == "Lemonseed AI" and r.get("id"))] or [r for r in rows if r.get("id")]
+print(match[0]["id"] if match else "")')"
+    if [[ -z "${model_id}" ]]; then
+      echo "FAIL: registry listed no usable model id" >&2
+      exit 1
+    fi
     chat_code="$(curl -sS --max-time 90 -b "${COOKIE_JAR}" \
       --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
       "http://${AUTH_HOST}:${HOST_PORT}/api/v1/chat/completions" \
       -H 'Content-Type: application/json' \
       -H "Authorization: Bearer ${owui_chat_token}" \
-      -d '{"model":"Lemonseed AI","messages":[{"role":"user","content":"Reply with just OK"}],"max_tokens":12}' \
+      -d "{\"model\":\"${model_id}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with just OK\"}],\"max_tokens\":12}" \
       -o /tmp/qemu-gpu-chat.json \
       -w '%{http_code}' || echo curl-error)"
     if [[ "${chat_code}" != "200" ]]; then
+      echo "== chat ${chat_code}: dumping OWUI openai.* wiring + litellm model list (inside guest)" >&2
+      gpu_ssh 'UP=$(docker inspect lemonseed-open-webui --format "{{(index .NetworkSettings.Ports \"8080/tcp\" 0).HostPort}}" 2>/dev/null); echo "owui host port: ${UP}"; curl -s --max-time 10 "http://127.0.0.1:${UP}/api/v1/configs" -H "X-Forwarded-Email: service@lemonseed.local" -H "X-Forwarded-Role: admin" | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps({k:v for k,v in (d.get(\"data\") or {}).items() if \"openai\" in k or \"api_key\" in k}, indent=1)[:900])" 2>&1 | head -30' >&2 || true
+      gpu_ssh 'MK=$(cat /var/lib/lemonseed/litellm/master-key 2>/dev/null); curl -s --max-time 10 "http://127.0.0.1:4000/v1/models" -H "Authorization: Bearer ${MK}" | head -c 400; echo' >&2 || true
+      gpu_ssh 'docker ps --format "{{.Names}} {{.Status}}" | grep -iE "litellm|open-webui"' >&2 || true
       echo "FAIL: short chat POST returned ${chat_code}: $(head -c 300 /tmp/qemu-gpu-chat.json 2>/dev/null)" >&2
       exit 1
     fi
@@ -3221,7 +3259,7 @@ print("OK: MCP tool used through LiteLLM; gateway clock %ds from ours" % round(s
   LITELLM_MASTER_KEY="$(smoke_ssh "sed -n 's/^[[:space:]]*master_key:[[:space:]]*//p' /var/lib/lemonseed/litellm/config.yaml" | tr -d '\r\n')"
   [[ -n "${LITELLM_MASTER_KEY}" ]] || { echo "could not read the LiteLLM master key over smoke SSH" >&2; exit 1; }
   cat > /tmp/qemu-toolchat-body.json <<'JSON'
-{"model":"Lemonseed AI","messages":[{"role":"user","content":"What is the current UTC date and time? Answer by using your available tools."}],"max_tokens":400,"tools":[{"type":"mcp","server_label":"mcp_gateway","server_url":"litellm_proxy/mcp/mcp_gateway","require_approval":"never"}]}
+{"model":"lemonseed-ai","messages":[{"role":"user","content":"What is the current UTC date and time? Answer by using your available tools."}],"max_tokens":400,"tools":[{"type":"mcp","server_label":"mcp_gateway","server_url":"litellm_proxy/mcp/mcp_gateway","require_approval":"never"}]}
 JSON
   tools_deadline=$(( SECONDS + 420 ))
   tool_evidence=""
@@ -3280,12 +3318,12 @@ sys.exit(0 if (gateway_call or executed or time_like) else 3)
     -d '{"email":"smoke@trusted-header.ignored","password":"trusted-header-signin-ignores-body"}' \
     | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token") or "")')"
   [[ -n "${owui_token}" ]] || { echo "OWUI trusted-header sign-in failed before the chat check" >&2; exit 1; }
-  # The picker id for the LiteLLM entity is the override row's CP-authored
-  # id itself ("Lemonseed AI") — no discovery request needed.
+  # The picker id for the LiteLLM entity is the CP-authored row id
+  # ("lemonseed-ai") — the same entity name layer A just used, so layer A's
+  # body needs no model override here.
   python3 - <<'PY'
 import json
 body = json.load(open("/tmp/qemu-toolchat-body.json"))
-body["model"] = "Lemonseed AI"
 json.dump(body, open("/tmp/qemu-owui-chat-body.json", "w"))
 PY
   owui_deadline=$(( SECONDS + 420 ))

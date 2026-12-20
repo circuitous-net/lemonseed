@@ -57,17 +57,73 @@ let
   # engine's expected tag, keeping nixpkgs' packaging expression (its b-number
   # era is irrelevant to us; only flags/deps of the expression matter).
   # scripts/update-engine-pins.py rewrites version + hashes in one pass.
+  #
+  # Upstream removed tools/ui (the old webui) from the tree after b12xxx;
+  # nixpkgs' expression still npm-builds it in fetchNpmDeps and preConfigure.
+  # The appliance ships no engine UI (withWebApp = false), so a trivial stub
+  # keeps those phases working on newer tags. `patches` is inherited by both
+  # consumers, unlike postPatch which fetchNpmDeps never runs.
+  llamaCppUiStub = builtins.toFile "llama-cpp-tools-ui-stub.patch" ''
+    diff --git a/tools/ui/package.json b/tools/ui/package.json
+    new file mode 100644
+    --- /dev/null
+    +++ b/tools/ui/package.json
+    @@ -0,0 +1,8 @@
+    +{
+    +  "name": "lemonseed-ui-stub",
+    +  "version": "0.0.0",
+    +  "private": true,
+    +  "scripts": {
+    +    "build": "true"
+    +  }
+    +}
+    diff --git a/tools/ui/package-lock.json b/tools/ui/package-lock.json
+    new file mode 100644
+    --- /dev/null
+    +++ b/tools/ui/package-lock.json
+    @@ -0,0 +1,12 @@
+    +{
+    +  "name": "lemonseed-ui-stub",
+    +  "version": "0.0.0",
+    +  "lockfileVersion": 3,
+    +  "requires": true,
+    +  "packages": {
+    +    "": {
+    +      "name": "lemonseed-ui-stub",
+    +      "version": "0.0.0"
+    +    }
+    +  }
+    +}
+  '';
   nixAmdPkgs = nix-amd-ai.packages.${pkgs.stdenv.hostPlatform.system} or nix-amd-ai.packages.x86_64-linux or nix-amd-ai.packages.aarch64-darwin;
-  LLAMA_BUILD_NUMBER = 12109;
+  LLAMA_BUILD_NUMBER = 12973;
   LLAMA_BUILD_NUMBER_STR = builtins.toString LLAMA_BUILD_NUMBER;
   llamaCppCuda = (pkgs.llama-cpp.overrideAttrs (final: prev: {
     version = LLAMA_BUILD_NUMBER_STR;
-    npmDepsHash = "sha256-XLtEZsSFdk+2SyfXzBp8HQ2e27PQPpDCn1YjePU1/9w=";
+    npmDepsHash = "sha256-J7zo+uBmqdIvWbv4C4inG1SRV5s6aj9P1KCwQX1eQAI=";
+    patches = (prev.patches or [ ]) ++ [ llamaCppUiStub ];
+    # b12xxx-era ggml-cuda gained <nvml.h>; nixpkgs master added
+    # cuda_nvml_dev for it but our locked nixpkgs predates that.
+    buildInputs = (prev.buildInputs or [ ]) ++ [ pkgs.cudaPackages.cuda_nvml_dev ];
+    # nixpkgs' own fetchNpmDeps call cannot take forceEmptyCache, and the
+    # stub lockfile has zero dependencies (nothing to cache). Swap in our
+    # own empty-cache fetch; `hash` reads back through npmDepsHash so
+    # scripts/update-engine-pins.py --fill-npm keeps rewriting one line.
+    npmDeps = pkgs.fetchNpmDeps {
+      name = "llama-cpp-${LLAMA_BUILD_NUMBER_STR}-npm-deps";
+      inherit (final) src;
+      patches = [ llamaCppUiStub ];
+      preBuild = ''
+        pushd tools/ui
+      '';
+      forceEmptyCache = true;
+      hash = final.npmDepsHash;
+    };
     src = pkgs.fetchFromGitHub {
       owner = "ggml-org";
       repo = "llama.cpp";
       tag = "b${LLAMA_BUILD_NUMBER_STR}";
-      hash = "sha256-Ndui2AZiBkx3kl3BoqH68AhkRZTC/Lbh46f+3iLepec=";
+      hash = "sha256-sgTY3x8G5wCiMdUd33k+OYpYAS4Z6Z3jnHBx0GTHZrc=";
       # No leaveDotGit: git-metadata output is not reproducible across
       # fetches, and a nix-gc + refetch then fails with a hash mismatch.
       # The tag commit for b12109 is 13ec8f614cfef964fe97bbf872bc436dbc484a1f

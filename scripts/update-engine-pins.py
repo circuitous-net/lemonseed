@@ -74,7 +74,10 @@ def patch_phase(build: str) -> None:
     new_text, n_src = SRC_HASH_RE.subn(rf"\g<1>{src_hash}\g<2>", new_text)
     if n_src != 1:
         raise RuntimeError("could not locate the CUDA src hash line; lemond.nix layout changed")
-    placeholder = "sha256-" + "A" * 52
+    # A structurally valid sha256 SRI (32 bytes → 43 chars + '='): an
+    # INVALID one aborts nix eval before npm deps are even fetched, so no
+    # 'got:' line is ever printed to fill in.
+    placeholder = "sha256-" + "A" * 43 + "="
     new_text, n_npm = NPM_HASH_RE.subn(rf"\g<1>{placeholder}\g<2>", new_text)
     if n_npm != 1:
         raise RuntimeError("could not locate npmDepsHash in lemond.nix")
