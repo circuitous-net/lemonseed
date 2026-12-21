@@ -471,6 +471,101 @@ class ModelPickerTests(unittest.TestCase):
         self.assertEqual(offer["best_score"], 71)
         self.assertEqual(offer["score_delta"], 2)  # integer, not 2.0
 
+    # --- consent rule: catalog updates never move an unpinned user ----------
+    _QWEN4 = ("Qwen4-35B-A3B-GGUF", 37.1)
+
+    def _bumped_entries(self, *, qwen38_downloaded: bool, qwen4_downloaded: bool):
+        entries = []
+        for entry in _discovery_fixture():
+            if entry["name"] == "Qwen3.8-27B-GGUF":
+                entries.append(
+                    _discovery_entry(entry["name"], entry["size_gb"], downloaded=qwen38_downloaded)
+                )
+            else:
+                entries.append(_discovery_entry(entry["name"], entry["size_gb"]))
+        entries.append(
+            _discovery_entry(self._QWEN4[0], self._QWEN4[1], downloaded=qwen4_downloaded)
+        )
+        return entries
+
+    def _qwen_scores(self):
+        return {
+            catalog.normalize_model_key(n): {"id": n, "score": s}
+            for n, s in (("Qwen3.8-27B-GGUF", 69.6), ("Qwen4-35B-A3B-GGUF", 71.2))
+        }
+
+    def test_plan_holds_downloaded_model_after_engine_bump(self) -> None:
+        # The Dec-20 incident: a family choice without an explicit model pin,
+        # a reboot, and the planner silently pulled the catalog's new best.
+        # Nothing may be pulled until the user acts on the update offer.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen")
+        with (
+            mock.patch.object(catalog, "load_scores", return_value=self._qwen_scores()),
+            mock.patch.object(
+                catalog,
+                "discover_models",
+                return_value=self._bumped_entries(qwen38_downloaded=True, qwen4_downloaded=False),
+            ),
+        ):
+            plan = catalog.plan_model(hw)
+        self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
+        self.assertIn("Holding Qwen3.8 27B", plan["reason"])
+        self.assertIn("available as an update", plan["reason"])
+
+    def test_plan_prefers_resident_over_other_downloaded(self) -> None:
+        # Several downloaded weights: serve what lemond is already holding
+        # rather than load-swapping to the better-scoring one.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen")
+        with (
+            mock.patch.object(catalog, "load_scores", return_value=self._qwen_scores()),
+            mock.patch.object(
+                catalog,
+                "discover_models",
+                return_value=self._bumped_entries(qwen38_downloaded=True, qwen4_downloaded=True),
+            ),
+        ):
+            plan = catalog.plan_model(hw, loaded_model="Qwen3.8-27B-GGUF")
+        self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
+
+    def test_fresh_install_still_downloads_the_best(self) -> None:
+        # First download in a family has no local state to hold — the best fit
+        # is what gets pulled, exactly as before.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen")
+        with (
+            mock.patch.object(catalog, "load_scores", return_value=self._qwen_scores()),
+            mock.patch.object(
+                catalog,
+                "discover_models",
+                return_value=self._bumped_entries(qwen38_downloaded=False, qwen4_downloaded=False),
+            ),
+        ):
+            plan = catalog.plan_model(hw)
+        self.assertEqual(plan["selection"]["name"], "Qwen4-35B-A3B-GGUF")
+        self.assertNotIn("holding", plan["reason"])
+
+    def test_auto_plan_holds_downloaded_too(self) -> None:
+        # An explicit Automatic pick is consent to *auto-select*, not to
+        # re-download on every catalog change.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("auto")
+        entries = [
+            _discovery_entry("Gemma-4-E2B-it-GGUF", 4.09),
+            _discovery_entry("Gemma-4-31B-it-GGUF", 19.5, downloaded=True),
+        ]
+        scores = {
+            catalog.normalize_model_key(n): {"id": n, "score": s}
+            for n, s in (("Gemma-4-E2B-it-GGUF", 80.0), ("Gemma-4-31B-it-GGUF", 70.0))
+        }
+        with (
+            mock.patch.object(catalog, "load_scores", return_value=scores),
+            mock.patch.object(catalog, "discover_models", return_value=entries),
+        ):
+            plan = catalog.plan_model(hw)
+        self.assertEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
+
     def test_plan_honors_explicit_family_choice(self) -> None:
         hw = _cuda_hw(vram=48.0, ram=64.0)
         catalog.write_model_choice("qwen")

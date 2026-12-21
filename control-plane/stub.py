@@ -6426,7 +6426,9 @@ class Handler(BaseHTTPRequestHandler):
                     "families": catalog.families_view(
                         report, loaded_model=loaded_model or None
                     ),
-                    "plan": plan_model(report),
+                    # The picker's plan must agree with what chat_ready will
+                    # actually serve — same sticky resolution.
+                    "plan": plan_model(report, loaded_model=loaded_model or None),
                     # Real pull progress (P5.2): the picker renders this as a
                     # live status row instead of the shell's Net bar.
                     "download": {

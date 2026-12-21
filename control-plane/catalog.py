@@ -590,12 +590,40 @@ def families_view(
     return out
 
 
+def _sticky_pick(
+    models: list[dict[str, Any]],
+    loaded_model: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """The model to serve from a family's ranked offerings without asking.
+
+    Consent rule: an engine bump that adds a better-scoring entry must never
+    move a user (or start a multi-GB pull) on its own. Preference: the weights
+    lemond has resident, else anything already downloaded, else — first boot,
+    nothing local — the best fit. ``models`` are score-sorted.
+    """
+    if not models:
+        return None
+    if loaded_model:
+        for model in models:
+            if model["name"] == loaded_model or model.get("raw_id") == loaded_model:
+                return model
+    for model in models:
+        if model.get("downloaded"):
+            return model
+    return models[0]
+
+
 def resolve_plan_choice(
     hardware: dict[str, Any],
     catalog: Optional[dict[str, Any]] = None,
     entries: Optional[list[dict[str, Any]]] = None,
-) -> tuple[str, Optional[dict[str, Any]]]:
-    """(family_id, explicit model) the planner should honor, or ("auto", None)."""
+    loaded_model: Optional[str] = None,
+) -> tuple[str, Optional[dict[str, Any]], str]:
+    """(family_id, model to serve, hold note) for the planner.
+
+    ``hold_note`` explains a sticky pick that passed over a better-scoring
+    catalog entry (empty when the plan follows the ranking normally).
+    """
     cat = catalog if catalog is not None else load_catalog()
     choice = read_model_choice()
     family = str(choice.get("family") or "auto")
@@ -605,14 +633,24 @@ def resolve_plan_choice(
         if isinstance(model_id, str) and model_id:
             for model in matches:
                 if model["name"] == model_id or model["raw_id"] == model_id:
-                    return family, model
-        best = matches[0] if matches else None
-        if best is not None:
-            return family, best
+                    return family, model, ""
+        # No usable pin: hold what the user already has rather than adopting
+        # whatever a catalog update just made "best" (consent rule above).
+        sticky = _sticky_pick(matches, loaded_model)
+        if sticky is not None:
+            best = matches[0]
+            note = (
+                f" Holding {_pretty_name(str(sticky['name']))} — you already "
+                f"have it; {_pretty_name(str(best['name']))} is available as an "
+                f"update in the model picker."
+                if sticky is not best
+                else ""
+            )
+            return family, sticky, note
         # Chosen family has nothing that fits — return the family id with no
         # explicit model so plan_model can report the fallback in `reason`.
-        return family, None
-    return "auto", None
+        return family, None, ""
+    return "auto", None, ""
 
 
 def _llamacpp_backend_state(hardware: dict[str, Any], backend: str) -> Optional[str]:
@@ -749,6 +787,7 @@ def plan_model(
     hardware: dict[str, Any],
     catalog: Optional[dict[str, Any]] = None,
     entries: Optional[list[dict[str, Any]]] = None,
+    loaded_model: Optional[str] = None,
 ) -> dict[str, Any]:
     """Pick the model to serve: the user's choice, else the default family's
     largest offering, else a cross-family fallback."""
@@ -785,14 +824,23 @@ def plan_model(
             "max_vram_gb": vram,
         }
 
-    family_id, explicit = resolve_plan_choice(hardware, cat, entries)
+    family_id, explicit, held_note = resolve_plan_choice(
+        hardware, cat, entries, loaded_model=loaded_model
+    )
     if explicit is not None:
+        if held_note:
+            # A sticky hold is not a user selection — say what is being held
+            # and why, not "user-selected".
+            reason = held_note.strip() + f" (family {family_id})."
+        else:
+            reason = (
+                f"Using user-selected "
+                f"{explicit.get('display_name') or explicit.get('name')} "
+                f"(family {family_id})."
+            )
         return {
             "state": "selected",
-            "reason": (
-                f"Using user-selected {explicit.get('display_name') or explicit.get('name')} "
-                f"(family {family_id})."
-            ),
+            "reason": reason,
             "selection": explicit,
             "family": family_id,
             "catalog_version": cat.get("version"),
@@ -809,8 +857,17 @@ def plan_model(
         models = _family_models(family, entries)
         if not models:
             continue
+        # Auto users get the same consent rule: hold resident/downloaded
+        # weights instead of adopting a catalog update's new best.
         best = models[0]
-        pretty = _pretty_name(best["name"])
+        chosen = _sticky_pick(models, loaded_model) or best
+        pretty = _pretty_name(str(chosen["name"]))
+        hold_note = (
+            f" (holding your current model; {_pretty_name(best['name'])} "
+            f"is available as an update in the model picker)"
+            if chosen is not best
+            else ""
+        )
         if user_chose_family and fid != family_id:
             reason = (
                 f"Falling back to {pretty} (family {fid}) — the chosen family "
@@ -819,17 +876,17 @@ def plan_model(
         elif vram > 0:
             reason = (
                 f"Selected {pretty} (family {fid}) for {vram:g} GiB GPU VRAM "
-                f"and {ram:g} GiB system RAM."
+                f"and {ram:g} GiB system RAM.{hold_note}"
             )
         else:
             reason = (
                 f"Selected {pretty} (family {fid}) for CPU inference "
-                f"with {ram:g} GiB system RAM."
+                f"with {ram:g} GiB system RAM.{hold_note}"
             )
         return {
             "state": "selected",
             "reason": reason,
-            "selection": best,
+            "selection": chosen,
             "family": fid,
             "catalog_version": cat.get("version"),
             "max_vram_gb": vram,

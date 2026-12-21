@@ -373,8 +373,9 @@ def _auto_plan_stale(hardware: dict[str, Any]) -> bool:
         return False
     if isinstance(choice.get("model_id"), str) and choice.get("model_id"):
         return False
+    current = read_chat_ready().get("model_id")
     try:
-        plan = plan_model(hardware)
+        plan = plan_model(hardware, loaded_model=current or None)
     except Exception:  # noqa: BLE001
         return False
     selection = plan.get("selection") if isinstance(plan, dict) else None
@@ -842,7 +843,14 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             )
             write_chat_ready(payload)
             return payload
-        plan = plan_model(hardware)
+        # Consent rule: plan against what lemond already holds so a catalog
+        # update can never start a pull behind the user's back (sticky picks
+        # live in resolve_plan_choice / _sticky_pick).
+        try:
+            resident = sorted(_loaded_model_names())
+        except Exception:  # noqa: BLE001 — no health data: plan without the hint
+            resident = []
+        plan = plan_model(hardware, loaded_model=resident[0] if resident else None)
         if plan.get("state") != "selected" or not plan.get("selection"):
             payload = _progress_payload(
                 state="not-ready",
