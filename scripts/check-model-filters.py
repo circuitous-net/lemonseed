@@ -32,6 +32,7 @@ import json
 import re
 import sys
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -173,6 +174,47 @@ def check_family(family: dict[str, Any], server_models: dict[str, Any]) -> tuple
     return OK, detail
 
 
+def _release_published_at(owner: str, repo: str, tag: str) -> datetime:
+    """When the pinned lemonade release was published (UTC)."""
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}",
+        headers={"User-Agent": "lemonseed-check-model-filters"},
+    )
+    with urllib.request.urlopen(req, timeout=_TIMEOUT) as response:
+        data = json.load(response)
+    stamp = (data or {}).get("published_at")
+    if not stamp:
+        raise ValueError(f"release {tag} carries no published_at")
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def check_score_freshness() -> tuple[str, str]:
+    """The bundled SMART snapshot must be newer than the pinned engine release.
+
+    An engine bump ships lemond a new built-in catalog; a scores snapshot that
+    predates it ranks the new entries unscored-last and can silently hand
+    users a worse best-in-family. This is what forces ``make
+    refresh-model-scores`` into every engine-bump session instead of leaving
+    it to memory.
+    """
+    path = ROOT / "control-plane" / "catalog" / "whatmodel-scores.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    retrieved_at = str((snapshot or {}).get("retrieved_at") or "")
+    if not retrieved_at:
+        return FAIL, f"{path.name} carries no retrieved_at timestamp"
+    retrieved = datetime.fromisoformat(retrieved_at.replace("Z", "+00:00"))
+    node = locked_nix_amd_ai()
+    owner, repo, tag = resolve_lemonade_source(node)
+    published = _release_published_at(owner, repo, tag)
+    if retrieved < published:
+        return (
+            FAIL,
+            f"SMART snapshot ({retrieved.date()}) predates the pinned lemonade "
+            f"{tag} (published {published.date()}) — run `make refresh-model-scores`",
+        )
+    return OK, f"SMART snapshot from {retrieved.date()} is newer than {tag}"
+
+
 def main(argv: list[str]) -> int:
     check_only = "--check" in argv
     node = locked_nix_amd_ai()
@@ -195,10 +237,17 @@ def main(argv: list[str]) -> int:
         if status == FAIL:
             failures += 1
         print(f"{status}  {family.get('id')}: {detail}")
+    try:
+        status, detail = check_score_freshness()
+    except Exception as exc:  # noqa: BLE001 — unreadable snapshot must fail loudly
+        status, detail = FAIL, f"cannot verify SMART snapshot freshness: {exc}"
+    if status == FAIL:
+        failures += 1
+    print(f"{status}  score snapshot: {detail}")
     if failures:
-        print(f"\n{failures} family filter(s) match nothing in the pinned release.")
+        print(f"\n{failures} family filter / freshness failure(s) against the pinned release.")
         return 1
-    print("\nAll family filters match the pinned release.")
+    print("\nAll family filters match the pinned release; SMART ratings are current.")
     return 0
 
 

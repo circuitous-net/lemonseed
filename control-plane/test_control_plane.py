@@ -363,6 +363,114 @@ class ModelPickerTests(unittest.TestCase):
         # Nothing resident → nothing flagged (the default payload).
         self.assertFalse(any(f["loaded"] for f in catalog.families_view(hw)))
 
+    def test_family_update_offer_offered_for_strictly_higher_score(self) -> None:
+        # Engine bump scenario: lemond's catalog gains a bigger, higher-SMART
+        # entry than the pinned choice; the selected family's row must carry
+        # the offer (and only that family's row).
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen", "Qwen3.8-27B-GGUF")
+        entries = _discovery_fixture() + [
+            _discovery_entry("Qwen4-35B-A3B-GGUF", 37.1),
+        ]
+        scored = {
+            "Qwen3.8-27B-GGUF": 69.6,
+            "Qwen4-35B-A3B-GGUF": 71.2,
+            "Gemma-4-31B-it-GGUF": 70.0,
+        }
+        scores = {
+            catalog.normalize_model_key(n): {"id": n, "score": s}
+            for n, s in scored.items()
+        }
+        with mock.patch.object(catalog, "load_scores", return_value=scores):
+            families = catalog.families_view(hw, entries=entries)
+        by_id = {f["id"]: f for f in families}
+        update = by_id["qwen"]["update"] or {}
+        self.assertEqual(update["model_id"], "Qwen4-35B-A3B-GGUF")
+        self.assertEqual(
+            update["display_name"], catalog._pretty_name("Qwen4-35B-A3B-GGUF")
+        )
+        self.assertEqual(update["best_score"], 71)
+        self.assertAlmostEqual(float(update["score_delta"]), 1.6)
+        self.assertAlmostEqual(float(update["weights_gb"]), 37.1)
+        for fid in ("gemma", "nemotron", "muse", "lfm2"):
+            self.assertIsNone(by_id[fid]["update"])
+
+    def test_family_update_offer_not_for_equal_or_lower_score(self) -> None:
+        # "Update" means strictly better, never merely newer or bigger.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen", "Qwen3.8-27B-GGUF")
+        entries = _discovery_fixture() + [
+            _discovery_entry("Qwen4-35B-A3B-GGUF", 37.1),
+        ]
+        for newer_score in (68.0, 69.6):
+            scores = {
+                catalog.normalize_model_key(n): {"id": n, "score": s}
+                for n, s in (("Qwen3.8-27B-GGUF", 69.6), ("Qwen4-35B-A3B-GGUF", newer_score))
+            }
+            with mock.patch.object(catalog, "load_scores", return_value=scores):
+                families = catalog.families_view(hw, entries=entries)
+            by_id = {f["id"]: f for f in families}
+            self.assertIsNone(by_id["qwen"]["update"], newer_score)
+
+    def test_family_update_offer_falls_back_to_resident_weights(self) -> None:
+        # Plain-picker users never pin a model id — their baseline is whatever
+        # lemond has resident, or the offer would never reach them.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen")
+        entries = _discovery_fixture() + [
+            _discovery_entry("Qwen4-35B-A3B-GGUF", 37.1),
+        ]
+        scores = {
+            catalog.normalize_model_key(n): {"id": n, "score": s}
+            for n, s in (("Qwen3.8-27B-GGUF", 69.6), ("Qwen4-35B-A3B-GGUF", 71.2))
+        }
+        with mock.patch.object(catalog, "load_scores", return_value=scores):
+            families = catalog.families_view(
+                hw, entries=entries, loaded_model="Qwen3.8-27B-GGUF"
+            )
+        by_id = {f["id"]: f for f in families}
+        self.assertEqual((by_id["qwen"]["update"] or {}).get("model_id"), "Qwen4-35B-A3B-GGUF")
+
+    def test_family_update_offer_needs_a_scored_baseline(self) -> None:
+        # The served model left the snapshot (or predates scoring): no honest
+        # claim of improvement, so no offer — even though best is scored.
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen", "Qwen3.8-27B-GGUF")
+        entries = _discovery_fixture() + [
+            _discovery_entry("Qwen4-35B-A3B-GGUF", 37.1),
+        ]
+        scores = {
+            catalog.normalize_model_key(n): {"id": n, "score": s}
+            for n, s in (("Qwen4-35B-A3B-GGUF", 71.2),)
+        }
+        with mock.patch.object(catalog, "load_scores", return_value=scores):
+            families = catalog.families_view(hw, entries=entries)
+        by_id = {f["id"]: f for f in families}
+        self.assertIsNone(by_id["qwen"]["update"])
+
+    def test_family_update_offer_edges(self) -> None:
+        # Pure-function edges: identical selection, integer deltas.
+        models = [
+            {"name": "A-1B", "raw_id": "a1b", "score": 69.0,
+             "display_name": "A 1B", "weights_gb": 4.0},
+            {"name": "A-2B", "raw_id": "a2b", "score": None,
+             "display_name": "A 2B", "weights_gb": 8.0},
+        ]
+        self.assertIsNone(catalog.family_update_offer("f", models, "A-1B"))
+        offer = catalog.family_update_offer(
+            "f",
+            [
+                {"name": "A-2B", "raw_id": "a2b", "score": 71.0,
+                 "display_name": "A 2B", "weights_gb": 8.0},
+                {"name": "A-1B", "raw_id": "a1b", "score": 69.0,
+                 "display_name": "A 1B", "weights_gb": 4.0},
+            ],
+            "A-1B",
+        )
+        self.assertEqual(offer["model_id"], "A-2B")
+        self.assertEqual(offer["best_score"], 71)
+        self.assertEqual(offer["score_delta"], 2)  # integer, not 2.0
+
     def test_plan_honors_explicit_family_choice(self) -> None:
         hw = _cuda_hw(vram=48.0, ram=64.0)
         catalog.write_model_choice("qwen")

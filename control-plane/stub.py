@@ -4030,7 +4030,43 @@ function makeModelCard(opts) {
   track.appendChild(document.createElement('span'));
   card.appendChild(track);
   if (opts.fits) card.addEventListener('click', opts.onPick);
-  return card;
+
+  // Engine-update offer: a sibling panel below the chosen family's card, not
+  // part of the card button (a button inside a button is invalid HTML). The
+  // landing copy never names the new model — users can't read "35B-A3B";
+  // the Settings pane opts into showing it.
+  if (opts.update) {
+    const panel = document.createElement('div');
+    panel.className = 'model-update';
+    let text;
+    if (opts.showUpdateName) {
+      text = 'New model: ' + opts.update.display_name + '. ';
+    } else {
+      text = '';
+    }
+    text += 'An update to the ' + opts.name + ' LLM family is available.'
+      + ' The SMART score increases to ' + opts.update.best_score
+      + ' (+' + opts.update.score_delta + ').'
+      + ' The new model requires a download of '
+      + Number(opts.update.weights_gb).toFixed(1) + ' GB.';
+    const textEl = document.createElement('span');
+    textEl.className = 'model-update-text';
+    textEl.textContent = text;
+    panel.appendChild(textEl);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'model-update-btn';
+    btn.textContent = 'Update';
+    if (opts.onUpdate) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        opts.onUpdate(opts.update.model_id);
+      });
+    }
+    panel.appendChild(btn);
+    return { card: card, updatePanel: panel };
+  }
+  return { card: card, updatePanel: null };
 }
 
 // One picker instance per page mount. The state machine:
@@ -4063,6 +4099,10 @@ function createModelPicker(opts) {
     const el = cardsEl();
     if (!el) return;
     el.innerHTML = '';
+    // While any pull is in flight the offer would read as "change course
+    // mid-download" — hide it until the engine settles again.
+    const downloadBusy =
+      (data.download || {}).state === 'preparing' && data.download.progress != null;
     for (const family of data.families || []) {
       const name = [family.maker, family.name].filter(Boolean).join(' ');
       const desc = family.fits
@@ -4070,15 +4110,24 @@ function createModelPicker(opts) {
         : (family.unavailable
             ? 'Model catalog is temporarily unavailable — retrying.'
             : 'No model from this family fits your hardware.');
-      const card = makeModelCard({
+      const built = makeModelCard({
         name: name, desc: desc, flag: family.flag,
         score: (family.best_fit || {}).score,
         sizeGb: (family.best_fit || {}).weights_gb,
         selected: !!family.selected, loaded: !!family.loaded, fits: !!family.fits,
+        update: !downloadBusy ? family.update : null,
+        showUpdateName: !!opts.showUpdateName,
         onPick: function () { api.choose(family.id); },
+        onUpdate: family.selected
+          ? function (modelId) { api.choose(family.id, modelId); }
+          : null,
       });
-      card.dataset.family = family.id;
-      el.appendChild(card);
+      built.card.dataset.family = family.id;
+      el.appendChild(built.card);
+      if (built.updatePanel) {
+        built.updatePanel.dataset.forFamily = family.id;
+        el.appendChild(built.updatePanel);
+      }
     }
     applyStates(data.plan, data.download || {});
   }
@@ -4112,7 +4161,7 @@ function createModelPicker(opts) {
     if (fill) fill.style.width = Math.max(2, Math.min(100, Number(download.progress) || 0)) + '%';
   }
 
-  async function choose(familyId) {
+  async function choose(familyId, modelId) {
     // Step 1 — intent, with zero network wait: the hairline moves now.
     pendingFamily = familyId;
     const el = cardsEl();
@@ -4121,12 +4170,14 @@ function createModelPicker(opts) {
         card.classList.toggle('pending', card.dataset.family === familyId);
       }
     }
+    const body = { family: familyId };
+    if (modelId) body.model_id = modelId;
     let res = null;
     try {
       res = await portalFetch('/_lemonseed/api/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ family: familyId }),
+        body: JSON.stringify(body),
       });
     } catch (_err) {}
     if (!res || !res.ok) {
@@ -5003,6 +5054,9 @@ setInterval(refreshChat, 3000);
 // and the refusal wording belong to this pane.
 const settingsPicker = createModelPicker({{
   cardsId: 'model-cards',
+  // Settings readers get the concrete new model named; the landing picker
+  // stays family-led (nobody out there can read "35B-A3B").
+  showUpdateName: true,
   onRefused: async function (res) {{
     // An HTTP status is not a message. A non-admin, or a family that stopped
     // fitting, both have a real reason sitting in the body already.

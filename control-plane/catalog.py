@@ -495,6 +495,43 @@ def best_fit_model(
     return models[0] if models else None
 
 
+def family_update_offer(
+    family_id: str,
+    models: list[dict[str, Any]],
+    current_name: Optional[str],
+) -> Optional[dict[str, Any]]:
+    """Offer for a newer, higher-SMART model of the user's chosen family.
+
+    ``current_name`` is what the planner serves right now (explicit choice or
+    the resident weights). The offer exists only when lemond's catalog has a
+    strictly better-scoring entry that would be selected instead — never for
+    equal scores, downgrades, or while discovery is offline.
+    """
+    if not current_name:
+        return None
+    best = models[0] if models else None
+    if best is None or best["name"] == current_name:
+        return None
+    stored = next((m for m in models if m["name"] == current_name), None)
+    if stored is None or stored.get("score") is None:
+        # The served model left the catalog (or predates scoring): no honest
+        # baseline to claim an improvement against.
+        return None
+    best_score = best.get("score")
+    if best_score is None or not best_score > stored["score"]:
+        return None
+    delta = round(best_score - stored["score"], 1)
+    return {
+        "model_id": str(best["name"]),
+        # Full name for the Settings page; the landing picker leads with the
+        # family instead (users don't read "35B-A3B").
+        "display_name": str(best["display_name"]),
+        "best_score": round(float(best_score)),
+        "score_delta": int(delta) if float(delta).is_integer() else delta,
+        "weights_gb": best.get("weights_gb"),
+    }
+
+
 def families_view(
     hardware: dict[str, Any],
     catalog: Optional[dict[str, Any]] = None,
@@ -523,6 +560,17 @@ def families_view(
             m.get("name") == loaded_model or m.get("raw_id") == loaded_model
             for m in models
         )
+        # Baseline for an update offer: the explicit pinned choice, falling
+        # back to the resident weights (plain-picker users don't pin — without
+        # this their model would swap silently at the next re-plan).
+        current = (
+            str(choice.get("model_id") or "")
+            if str(choice.get("family") or "") == family_id
+            and isinstance(choice.get("model_id"), str)
+            else ""
+        )
+        if not current and loaded:
+            current = str(loaded_model)
         out.append(
             {
                 **family,
@@ -534,6 +582,9 @@ def families_view(
                 "unavailable": bool(offline and not models),
                 "selected": str(choice.get("family") or "auto") == family_id,
                 "loaded": loaded,
+                "update": family_update_offer(family_id, models, current)
+                if str(choice.get("family") or "") == family_id
+                else None,
             }
         )
     return out

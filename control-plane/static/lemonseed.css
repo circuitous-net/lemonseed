@@ -776,6 +776,20 @@ input:focus-visible, select:focus-visible {
 }
 .model-card-desc { color: var(--ink-faint); font-size: 0.92rem;
                    line-height: 1.45; margin: 0; }
+/* Engine-update offer panel: sibling of the chosen family's card, indented to
+   read as belonging to it (the card's inset rule marks the selection). */
+.model-update {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(3px + var(--sp-2));
+  background: var(--bar-odd);
+}
+.model-update-text { color: var(--ink-faint); font-size: 0.85rem; line-height: 1.45; }
+.model-update-btn {
+  flex: none; margin-left: auto;
+  border: 1px solid var(--stamp-ok); background: transparent; color: inherit;
+  font: inherit; font-size: 0.85rem; padding: 2px var(--sp-2); cursor: pointer;
+}
+.model-update-btn:hover { background: rgba(43, 42, 38, 0.06); }
 .model-legend {
   display: grid; grid-template-columns: auto 1fr;
   gap: var(--sp-0) var(--sp-2); align-items: start;

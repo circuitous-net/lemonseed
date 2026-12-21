@@ -1923,6 +1923,12 @@ ids = {str(f.get("id")) for f in fams}
 assert "gemma" in ids, ids
 for f in fams:
     assert "fits" in f and "best_fit" in f and "models" in f, f
+    # Engine-update offer: null or a well-formed offer object — the shape is
+    # contractual for both picker mounts even when no update applies here.
+    upd = f.get("update")
+    if upd is not None:
+        assert {"model_id", "display_name", "best_score", "score_delta",
+                "weights_gb"} <= set(upd), upd
 plan = d.get("plan") or {}
 assert plan.get("state") in ("selected", "not-ready"), plan
 if os.environ.get("E2E_CHAT") == "1":

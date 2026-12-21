@@ -12,7 +12,9 @@ cloud dependency.
     ./scripts/refresh-model-scores.py          # fetch + rewrite the snapshot
 
 Usage:
-    make refresh-model-scores   (wired into `make release` before packaging)
+    make refresh-model-scores   (forced by check-model-filters whenever the
+                                 pinned lemonade release is newer than the
+                                 snapshot — i.e. on every engine bump)
 
 Output: control-plane/catalog/whatmodel-scores.json — {source, license,
 retrieved_at, models:[{id, name, released, params_b, score, rank}]} trimmed

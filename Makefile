@@ -220,6 +220,13 @@ check-engine-pins:
 check-model-filters:
 	"$(ROOT)/scripts/check-model-filters.py" --check
 
+# Refreshes control-plane/catalog/whatmodel-scores.json from whatmodel.sh.
+# Forced by check-model-filters whenever the pinned engine release is newer
+# than the snapshot — an engine bump must re-rate the picker, never ride on a
+# stale ranking. Needs the network; not part of make test.
+refresh-model-scores:
+	"$(ROOT)/scripts/refresh-model-scores.py"
+
 nix-gc:
 	"$(ROOT)/scripts/nix-gc.sh"
 
