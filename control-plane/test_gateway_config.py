@@ -219,7 +219,12 @@ class ErrorPageRoutingTests(unittest.TestCase):
     def test_owui_locations_keep_the_cp_shell(self) -> None:
         """For these the failing upstream is OWUI, so the CP still has news."""
         owui = [ln for ln in self.text.splitlines() if "@owui_loading" in ln and "error_page" in ln]
-        self.assertEqual(len(owui), 2, owui)
+        # 1900a39 added cache-revalidation blocks for the bind-mounted theme
+        # surfaces; each one is another OWUI-failing upstream, so the count is
+        # not pinned — but every one of them must actually proxy OWUI.
+        self.assertGreaterEqual(len(owui), 2, owui)
+        for ln in owui:
+            self.assertIn("${owuiProxy}", ln)
 
 
 class GatewayOrderingTests(unittest.TestCase):

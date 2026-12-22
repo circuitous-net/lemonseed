@@ -283,7 +283,6 @@ INDEX_HTML = """<!DOCTYPE html>
       <div class="bar" aria-hidden="true"><div id="bar-fill"></div></div>
       <p id="phase-pct" class="pct">0%</p>
       <div id="reboot-box" class="reboot hidden">
-        <p><strong>Remove the installer CD/USB</strong>, then click Reboot.</p>
         <button id="reboot" class="cta">Reboot</button>
       </div>
       <p id="console-credential" class="err hidden" style="white-space:pre-wrap"></p>
