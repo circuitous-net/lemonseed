@@ -951,6 +951,20 @@ in
         return = "302 /?embed=1";
       };
 
+      # Our bind-mounted theme entrypoints (modules.py OWUI_THEME_MOUNTS) ship
+      # no Cache-Control and an epoch Last-Modified — the single-file bind-mount
+      # default — so browsers may heuristically pin them for effectively forever
+      # and never see a changed loader.js/custom.css after an upgrade. Force
+      # revalidation; upstream etags still make it a cheap 304.
+      locations."= /static/loader.js" = {
+        proxyPass = "http://lemonseed_owui";
+        extraConfig = "${authGate}\nerror_page 502 503 504 = @owui_loading;\n${owuiProxy}\nproxy_hide_header Cache-Control;\nadd_header Cache-Control \"no-cache\" always;";
+      };
+      locations."= /static/custom.css" = {
+        proxyPass = "http://lemonseed_owui";
+        extraConfig = "${authGate}\nerror_page 502 503 504 = @owui_loading;\n${owuiProxy}\nproxy_hide_header Cache-Control;\nadd_header Cache-Control \"no-cache\" always;";
+      };
+
       # Socket.IO / websockets (auth_request works on the upgrade handshake).
       locations."/ws/" = {
         proxyPass = "http://lemonseed_owui";
