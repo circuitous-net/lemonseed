@@ -1294,7 +1294,8 @@ if "Chat interface settings" in html:
     fail("the second chat panel must stay merged into the first")
 for missing in ("id=\"owui-state\"", "id=\"owui-apply\"", "id=\"owui-reset\"",
                 "id=\"owui-title\"", "id=\"owui-config-state\"",
-                "<h2>API</h2>", "System API Data"):
+                "id=\"pane-api\"", "<h2>OpenAI-compatible endpoint</h2>",
+                "<h2>Lemonseed API</h2>", "System API Data"):
     if missing not in html:
         fail("missing " + missing)
 # The two Status rows must carry real facts, not placeholders. On the appliance
@@ -1342,7 +1343,7 @@ def fail(msg):
 
 
 tabs = re.findall(r"<span class=\"rail-label\">([^<]*)</span>", html)
-if tabs != ["General", "AI Models", "Users &amp; Groups", "Open WebUI", "Modules"]:
+if tabs != ["General", "AI Models", "Users &amp; Groups", "Open WebUI", "Modules", "API"]:
     fail("rail labels changed: %r" % (tabs,))
 if "role=\"tablist\"" not in html:
     fail("the rail is not a tablist")
@@ -1353,7 +1354,7 @@ visible = [name for name, attrs in panes if "hidden" not in attrs]
 if visible != ["general"]:
     fail("expected only pane-general visible in the served document, got %r" % (visible,))
 for missing in ("id=\"power-reboot\"", "id=\"power-shutdown\"", "id=\"power-note\"",
-                "id=\"pane-people\"", "id=\"pane-modules\""):
+                "id=\"pane-people\"", "id=\"pane-modules\"", "id=\"pane-api\""):
     if missing not in html:
         fail("missing " + missing)
 # One dialog component for every question the page asks, and no native dialog.
@@ -1361,7 +1362,7 @@ if "function dialogTypedConfirm(" not in html:
     fail("the shared dialog component is not shipped on the settings page")
 if "window.prompt" in html or "alert(" in html:
     fail("a native dialog came back")
-print("settings page: five tabs, five panes, one visible, power controls, one dialog component")
+print("settings page: six tabs, six panes, one visible, power controls, one dialog component")
 '; then
   echo "OK: settings page is a tabbed control panel with power controls"
 else
@@ -2940,6 +2941,237 @@ resolved_addr="$(printf '%s\n' "$avahi_wire" | tail -n1 | awk '{print $NF}')"
 echo "OK: mDNS group joined, :5353 bound, ${mdns_name}.local resolves to ${resolved_addr}"
 fi
 
+
+# ===========================================================================
+# M10 #47 — OpenAI-compatible endpoint toggle + admin-only client keys.
+#
+# What only a booted appliance proves here: the portal API panel renders on the
+# refreshed toolkit; an admin can flip the toggle and mint/revoke app keys;
+# anonymous callers get the edge gate's JSON 401; and an external HTTP client
+# authenticates through :80 /v1/ with a Bearer key. In this default run no model
+# is chosen yet, so LiteLLM is not serving: a valid-key request must prove it
+# *passed verification* (not an auth denial) and report the upstream state
+# honestly. Real completions + SSE streaming are asserted in the GPU E2E block.
+# ===========================================================================
+EP_OK="$(python3 -c 'from http import HTTPStatus; print(HTTPStatus.OK.value)')"
+EP_CREATED="$(python3 -c 'from http import HTTPStatus; print(HTTPStatus.CREATED.value)')"
+EP_UNAUTHORIZED="$(python3 -c 'from http import HTTPStatus; print(HTTPStatus.UNAUTHORIZED.value)')"
+EP_FORBIDDEN="$(python3 -c 'from http import HTTPStatus; print(HTTPStatus.FORBIDDEN.value)')"
+EP_BAD_GATEWAY="$(python3 -c 'from http import HTTPStatus; print(HTTPStatus.BAD_GATEWAY.value)')"
+EP_CALL_BODY=/tmp/qemu-endpoint-call.json
+EP_CALL_HDRS=/tmp/qemu-endpoint-hdrs.txt
+ep_call() {  # ep_call <method> <path> [bearer token] [json body file] -> status on stdout
+  local method="$1" path="$2" bearer="${3:-}" data_file="${4:-}"
+  local extra=()
+  if [[ -n "${bearer}" ]]; then extra+=(-H "Authorization: Bearer ${bearer}"); fi
+  if [[ -n "${data_file}" ]]; then extra+=(-H 'Content-Type: application/json' --data-binary "@${data_file}"); fi
+  curl -sS --max-time 240 --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+    -H "Host: ${AUTH_HOST}" -X "${method}" "${extra[@]}" \
+    -o "${EP_CALL_BODY}" -D "${EP_CALL_HDRS}" -w '%{http_code}' \
+    "http://${AUTH_HOST}:${HOST_PORT}${path}"
+}
+ep_fail() {  # ep_fail <call> <status>
+  echo "$1: unexpected status $2" >&2
+  head -c 400 "${EP_CALL_BODY}" >&2 || true; echo "" >&2
+  exit 1
+}
+
+echo "==> M10 #47: SRP re-login for the OpenAI endpoint block"
+ep_relogin="$(smoke_srp_signin "${COOKIE_JAR}")"
+if [[ "${ep_relogin}" != "${EP_OK}" ]]; then
+  echo "SRP re-login before the endpoint block: expected ${EP_OK}, got ${ep_relogin}" >&2
+  cat /tmp/qemu-verify-body.json >&2 || true
+  exit 1
+fi
+
+echo "==> M10 #47: the settings API panel renders the endpoint controls"
+curl -sSL --max-time 60 -b "${COOKIE_JAR}" \
+  --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+  "http://${AUTH_HOST}:${HOST_PORT}/settings/content" \
+  -o /tmp/qemu-endpoint-settings.html || true
+python3 <<'PY'
+html = open("/tmp/qemu-endpoint-settings.html", encoding="utf-8").read()
+markers = ['id="pane-api"', "<h2>OpenAI-compatible endpoint</h2>",
+           "<h2>Lemonseed API</h2>", 'id="endpoint-state"',
+           'id="endpoint-url"', 'id="endpoint-models"', 'id="endpoint-toggle"',
+           'id="endpoint-copy-url"', 'class="api-divide"', 'id="endpoint-key-intro"',
+           'id="endpoint-create-key"', 'id="endpoint-keys"']
+missing = [m for m in markers if m not in html]
+assert not missing, "settings API panel is missing: %r" % missing
+intro = ("Turn on an OpenAI-compatible API so other apps on your network can use "
+         "this appliance's models. Only admins can create and revoke keys.")
+key_intro = ("Keys enable applications to connect to the OpenAI compatible endpoint. "
+             "Create one key for each application that connects, rather than reusing "
+             "a key across many applications.")
+assert intro in html, "API panel lost its short intro paragraph"
+assert key_intro in html, "key list lost its intro text"
+assert html.index(intro) < html.index('id="endpoint-state"'), "intro must sit above the endpoint row"
+controls = html.split('<div class="owui-actions endpoint-row-controls">', 1)[1].split("</div>", 4)[0]
+assert 'id="endpoint-state"' in controls and 'id="endpoint-toggle"' in controls, \
+    "toggle must sit beside ENABLED in the endpoint row"
+assert html.count('class="endpoint-model-line"') == 2, "models should be listed one per row"
+for entity in ("lemonseed-ai", "lemonseed-ai-with-content-filters"):
+    assert 'data-endpoint-copy="%s"' % entity in html, "model %s has no Copy button" % entity
+assert '<th scope="col" class="col-wrap">Last used</th>' in html, "LAST USED header must wrap"
+print("OK: API pane renders its two boxes, copy controls, one-per-row models and wrapping cells")
+PY
+
+echo "==> M10 #47: anonymous callers get the edge gate's JSON 401"
+ep_anon="$(curl -sS --max-time 60 --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+  -H 'X-Requested-With: fetch' -o /tmp/qemu-endpoint-anon.json -w '%{http_code}' \
+  "http://${AUTH_HOST}:${HOST_PORT}/_lemonseed/api/endpoint")"
+if [[ "${ep_anon}" != "${EP_UNAUTHORIZED}" ]]; then
+  echo "anonymous GET /_lemonseed/api/endpoint: expected ${EP_UNAUTHORIZED}, got ${ep_anon}" >&2
+  exit 1
+fi
+
+echo "==> M10 #47: the toggle starts closed, opens, and reports models + base URL"
+code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/toggle" '{"enabled":false}')"
+if [[ "${code}" != "${EP_OK}" ]]; then
+  echo "POST endpoint toggle off: expected ${EP_OK}, got ${code}" >&2
+  head -c 300 /tmp/qemu-m7.body >&2 || true; exit 1
+fi
+python3 <<'PY'
+import json
+d = json.load(open("/tmp/qemu-m7.body"))
+assert d.get("enabled") is False, d
+models = d.get("models") or []
+assert "lemonseed-ai" in models and "lemonseed-ai-with-content-filters" in models, models
+assert str(d.get("url") or "").endswith("/v1"), d
+print("OK: endpoint closed; portal reports the /v1 base URL and both entities")
+PY
+
+code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/toggle" '{"enabled":true}')"
+if [[ "${code}" != "${EP_OK}" ]]; then
+  echo "POST endpoint toggle on: expected ${EP_OK}, got ${code}" >&2
+  head -c 300 /tmp/qemu-m7.body >&2 || true; exit 1
+fi
+python3 <<'PY'
+import json
+d = json.load(open("/tmp/qemu-m7.body"))
+assert d.get("enabled") is True, d
+print("OK: endpoint enabled")
+PY
+
+echo "==> M10 #47: admin mints a client key; plaintext is shown once"
+code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/keys" '{"label":"smoke-app"}')"
+if [[ "${code}" != "${EP_CREATED}" ]]; then
+  echo "POST endpoint key create: expected ${EP_CREATED}, got ${code}" >&2
+  head -c 300 /tmp/qemu-m7.body >&2 || true; exit 1
+fi
+python3 <<'PY'
+import json, os
+d = json.load(open("/tmp/qemu-m7.body"))
+token = str(d.get("token") or "")
+assert token.startswith("lemonseed-endpoint-"), "no client key returned"
+key = d.get("key") or {}
+assert key.get("label") == "smoke-app", key
+body = json.dumps(d)
+assert body.count(token) == 1, "plaintext leaked into another field of the create response"
+open("/tmp/qemu-endpoint-token", "w").write(token + "\n")
+open("/tmp/qemu-endpoint-key-id", "w").write(str(key.get("id") or ""))
+print("OK: admin minted a key for smoke-app (plaintext returned once)")
+PY
+
+ep_token="$(cat /tmp/qemu-endpoint-token)"
+key_id="$(cat /tmp/qemu-endpoint-key-id)"
+
+echo "==> M10 #47: the portal view never echoes the token or its digest"
+code="$(m7_get_follow "${COOKIE_JAR}" "/_lemonseed/api/endpoint")"
+if [[ "${code}" != "${EP_OK}" ]]; then
+  echo "GET endpoint view: expected ${EP_OK}, got ${code}" >&2; exit 1
+fi
+python3 <<'PY'
+import hashlib, json
+view = open("/tmp/qemu-m7.body", encoding="utf-8").read()
+token = open("/tmp/qemu-endpoint-token").read().strip()
+digest = hashlib.sha256(token.encode()).hexdigest()
+assert token not in view, "the portal view leaked the plaintext key"
+assert digest not in view, "the portal view leaked the stored digest"
+d = json.loads(view)
+assert d.get("enabled") is True, d
+labels = [k.get("label") for k in d.get("keys") or []]
+assert "smoke-app" in labels, labels
+print("OK: portal lists smoke-app with prefix only")
+PY
+
+echo "==> M10 #47: /v1/ on :80 rejects missing and bogus Bearer keys"
+code="$(ep_call GET "/v1/models")"
+if [[ "${code}" != "${EP_UNAUTHORIZED}" ]]; then
+  echo "GET /v1/models without a key: expected ${EP_UNAUTHORIZED}, got ${code}" >&2; exit 1
+fi
+python3 <<'PY'
+import json
+d = json.load(open("/tmp/qemu-endpoint-call.json"))
+assert (d.get("error") or {}).get("code") == "invalid_api_key", d
+print("OK: missing key answered OpenAI-shaped invalid_api_key")
+PY
+
+code="$(ep_call GET "/v1/models" "lemonseed-endpoint-not-a-real-key")"
+if [[ "${code}" != "${EP_UNAUTHORIZED}" ]]; then
+  echo "GET /v1/models with a bogus key: expected ${EP_UNAUTHORIZED}, got ${code}" >&2; exit 1
+fi
+
+echo "==> M10 #47: a valid key passes verification and reaches LiteLLM"
+code="$(ep_call GET "/v1/models" "${ep_token}")"
+case "${code}" in
+  "${EP_OK}")
+    python3 <<'PY'
+import json
+d = json.load(open("/tmp/qemu-endpoint-call.json"))
+ids = [str(m.get("id")) for m in (d.get("data") or [])]
+assert "lemonseed-ai" in ids, d
+print("OK: valid key listed LiteLLM models through :80 /v1/models")
+PY
+    ;;
+  "${EP_BAD_GATEWAY}")
+    python3 <<'PY'
+import json
+d = json.load(open("/tmp/qemu-endpoint-call.json"))
+assert (d.get("error") or {}).get("code") == "upstream_unavailable", d
+print("OK: valid key passed verification; model service not serving yet (no model chosen)")
+PY
+    ;;
+  *)
+    echo "GET /v1/models with a valid key returned ${code}" >&2
+    head -c 400 "${EP_CALL_BODY}" >&2 || true; exit 1
+    ;;
+esac
+
+echo "==> M10 #47: revoking the key denies the very next request"
+code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/keys/${key_id}/revoke" '{}')"
+if [[ "${code}" != "${EP_OK}" ]]; then
+  echo "POST endpoint key revoke: expected ${EP_OK}, got ${code}" >&2; exit 1
+fi
+python3 <<'PY'
+import json, os
+d = json.load(open("/tmp/qemu-m7.body"))
+key_id = open("/tmp/qemu-endpoint-key-id").read().strip()
+assert key_id not in [str(k.get("id")) for k in d.get("keys") or []], d
+print("OK: revoked key left the active list")
+PY
+code="$(ep_call GET "/v1/models" "${ep_token}")"
+if [[ "${code}" != "${EP_UNAUTHORIZED}" ]]; then
+  echo "revoked key on /v1/models: expected ${EP_UNAUTHORIZED}, got ${code}" >&2; exit 1
+fi
+
+echo "==> M10 #47: toggling off denies with endpoint_disabled"
+code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/toggle" '{"enabled":false}')"
+if [[ "${code}" != "${EP_OK}" ]]; then
+  echo "POST endpoint toggle off (cleanup): expected ${EP_OK}, got ${code}" >&2; exit 1
+fi
+code="$(ep_call GET "/v1/models" "${ep_token}")"
+if [[ "${code}" != "${EP_FORBIDDEN}" ]]; then
+  echo "GET /v1/models while disabled: expected ${EP_FORBIDDEN}, got ${code}" >&2; exit 1
+fi
+python3 <<'PY'
+import json
+d = json.load(open("/tmp/qemu-endpoint-call.json"))
+assert (d.get("error") or {}).get("code") == "endpoint_disabled", d
+print("OK: disabled endpoint answered OpenAI-shaped endpoint_disabled")
+PY
+
+
 if [[ "${E2E_CHAT}" == "1" ]]; then
   echo "==> M6.5 e2e: pick Gemma + pull/load the model (state=ready)"
   # Write the model choice (admin, session cookie). This clears any stale
@@ -3360,6 +3592,130 @@ sys.exit(0 if re.search(r"20[2-9]\d-\d\d-\d\d|\d\d:\d\d", content) else 3)
     exit 1
   fi
   echo "OK: OWUI chat answered with a tool-derived timestamp"
+
+  echo "==> M10 #47 GPU e2e: external HTTP client completes an LLM call through :80 /v1/"
+  # The layers above can outrun the admin session's idle TTL; re-login first.
+  ep_relogin="$(smoke_srp_signin "${COOKIE_JAR}")"
+  if [[ "${ep_relogin}" != "${EP_OK}" ]]; then
+    echo "SRP re-login before the GPU endpoint check: expected ${EP_OK}, got ${ep_relogin}" >&2
+    cat /tmp/qemu-verify-body.json >&2 || true
+    exit 1
+  fi
+  code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/toggle" '{"enabled":true}')"
+  if [[ "${code}" != "${EP_OK}" ]]; then
+    echo "POST endpoint toggle on (GPU e2e): expected ${EP_OK}, got ${code}" >&2
+    head -c 300 /tmp/qemu-m7.body >&2 || true; exit 1
+  fi
+  code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/keys" '{"label":"smoke-gpu-client"}')"
+  if [[ "${code}" != "${EP_CREATED}" ]]; then
+    echo "POST endpoint key create (GPU e2e): expected ${EP_CREATED}, got ${code}" >&2
+    head -c 300 /tmp/qemu-m7.body >&2 || true; exit 1
+  fi
+  python3 <<'PY'
+import json, os
+d = json.load(open("/tmp/qemu-m7.body"))
+token = str(d.get("token") or "")
+assert token.startswith("lemonseed-endpoint-"), "no client key returned"
+key = d.get("key") or {}
+assert key.get("label") == "smoke-gpu-client", key
+body = json.dumps(d)
+assert body.count(token) == 1, "plaintext leaked into another field of the create response"
+open("/tmp/qemu-endpoint-gpu-token", "w").write(token + "\n")
+open("/tmp/qemu-endpoint-gpu-key-id", "w").write(str(key.get("id") or ""))
+print("OK: admin minted a GPU-e2e client key")
+PY
+  ep_token="$(cat /tmp/qemu-endpoint-gpu-token)"
+  gpu_key_id="$(cat /tmp/qemu-endpoint-gpu-key-id)"
+
+  # A plain external HTTP client: Bearer key only, no portal cookie or JWT.
+  echo "==> M10 #47 GPU e2e: the endpoint lists the Lemonseed entities"
+  code="$(ep_call GET "/v1/models" "${ep_token}")"
+  if [[ "${code}" != "${EP_OK}" ]]; then
+    echo "GET /v1/models (GPU e2e) returned ${code}" >&2
+    head -c 400 "${EP_CALL_BODY}" >&2 || true; exit 5
+  fi
+  python3 <<'PY'
+import json
+d = json.load(open("/tmp/qemu-endpoint-call.json"))
+ids = [str(m.get("id")) for m in (d.get("data") or [])]
+assert "lemonseed-ai" in ids, d
+print("OK: /v1/models listed lemonseed-ai through the gateway")
+PY
+
+  echo "==> M10 #47 GPU e2e: non-streaming chat completion served by llama-server"
+  python3 <<'PY'
+import json
+body = {"model": "lemonseed-ai",
+        "messages": [{"role": "user", "content": "Reply with just OK"}],
+        "max_tokens": len("a generous allowance for thinking then answering")}
+json.dump(body, open("/tmp/qemu-endpoint-gpu-chat.json", "w"))
+PY
+  inf_pre="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
+  code="$(ep_call POST "/v1/chat/completions" "${ep_token}" /tmp/qemu-endpoint-gpu-chat.json)"
+  if [[ "${code}" != "${EP_OK}" ]]; then
+    echo "POST /v1/chat/completions (GPU e2e) returned ${code}: $(head -c 300 "${EP_CALL_BODY}")" >&2
+    exit 5
+  fi
+  python3 <<'PY'
+import json, re
+d = json.load(open("/tmp/qemu-endpoint-call.json"))
+choice = (d.get("choices") or [{}])[0]
+msg = choice.get("message") or {}
+# Reasoning models may spend the whole small budget in reasoning_content and
+# return an empty final content; both fields are the model's own answer text.
+text = " ".join(str(msg.get(k) or "") for k in ("content", "reasoning_content"))
+usage = d.get("usage") or {}
+assert re.search(r"OK", text, re.I), d
+assert int(usage.get("completion_tokens") or len("")) > len("."), usage
+print("OK: external API client completed a chat through :80 /v1/chat/completions: %s"
+      % text.strip()[:60])
+PY
+  sleep 5
+  inf_post="$(gpu_ssh "journalctl -u lemond --no-pager | grep -ac 'Inference completed' || true")"
+  if [[ "${inf_post:-0}" -le "${inf_pre:-0}" ]]; then
+    echo "FAIL: the endpoint completion did not reach llama-server (inference count ${inf_pre} -> ${inf_post})" >&2
+    exit 1
+  fi
+
+  echo "==> M10 #47 GPU e2e: streaming SSE passes through unbuffered"
+  python3 <<'PY'
+import json
+body = {"model": "lemonseed-ai",
+        "messages": [{"role": "user", "content": "Count one to three, then stop."}],
+        "max_tokens": len("a dozen tokens"),
+        "stream": True}
+json.dump(body, open("/tmp/qemu-endpoint-gpu-sse.json", "w"))
+PY
+  code="$(curl -sSN --max-time 240 --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+    -H "Host: ${AUTH_HOST}" -X POST \
+    -H "Authorization: Bearer ${ep_token}" \
+    -H 'Content-Type: application/json' \
+    --data-binary "@/tmp/qemu-endpoint-gpu-sse.json" \
+    -o /tmp/qemu-endpoint-gpu-sse.txt -w '%{http_code}' \
+    "http://${AUTH_HOST}:${HOST_PORT}/v1/chat/completions" || echo curl-error)"
+  if [[ "${code}" != "${EP_OK}" ]]; then
+    echo "streaming POST /v1/chat/completions returned ${code}: $(head -c 300 /tmp/qemu-endpoint-gpu-sse.txt)" >&2
+    exit 5
+  fi
+  python3 <<'PY'
+text = open("/tmp/qemu-endpoint-gpu-sse.txt", encoding="utf-8").read()
+lines = [l.strip() for l in text.splitlines() if l.strip()]
+data_lines = [l for l in lines if l.startswith("data:")]
+assert data_lines, "no SSE data chunks received (buffering regression?)"
+assert any("[DONE]" in l for l in data_lines), "stream never reached the [DONE] sentinel"
+print("OK: %d SSE chunks streamed and terminated with [DONE]" % len(data_lines))
+PY
+
+  echo "==> M10 #47 GPU e2e cleanup: revoke key, close endpoint"
+  code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/keys/${gpu_key_id}/revoke" '{}')"
+  if [[ "${code}" != "${EP_OK}" ]]; then
+    echo "POST endpoint key revoke (GPU e2e): expected ${EP_OK}, got ${code}" >&2; exit 1
+  fi
+  code="$(m7_post "${COOKIE_JAR}" "/_lemonseed/api/endpoint/toggle" '{"enabled":false}')"
+  if [[ "${code}" != "${EP_OK}" ]]; then
+    echo "POST endpoint toggle off (GPU e2e): expected ${EP_OK}, got ${code}" >&2; exit 1
+  fi
+
 
   echo "==> M9 P4 health: a wedged daemon is detected, reported and healed by the supervisor"
   # The P4 gate, end to end on the appliance. The injection is `docker pause`

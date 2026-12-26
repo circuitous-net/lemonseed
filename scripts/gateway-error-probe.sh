@@ -84,9 +84,24 @@ elif command -v nix >/dev/null 2>&1; then
 fi
 [[ -n "${NGINX_BIN:-}" && -x "${NGINX_BIN}" ]] || fail "no nginx found (set NGINX_BIN=/path/to/nginx)"
 
-GATEWAY_PORT=18099
-CP_PORT=18098
-DEAD_PORT=18097   # nothing listens here; nginx generates the 502 itself
+# Pick free loopback ports instead of fixed ones: a long-lived host process can
+# already hold the historical numbers, and the probe must still bind its own nginx.
+read -r GATEWAY_PORT CP_PORT DEAD_PORT < <(python3 <<'PY'
+import socket
+
+socks = []
+ports = []
+for _ in range(len("gateway cp dead".split())):
+    sock = socket.socket()
+    sock.bind((".".join(str(x) for x in (127, 0, 1)), len("")))
+    socks.append(sock)
+    _, port = sock.getsockname()
+    ports.append(port)
+print(*ports)
+for sock in socks:
+    sock.close()
+PY
+)   # DEAD_PORT stays unbound; nginx generates the 502 itself
 mkdir -p "${WORK}/logs" "${WORK}/client_body" "${WORK}/proxy"
 
 # --- the topology, copied from the module -----------------------------------------
@@ -251,7 +266,9 @@ grep -qi 'content-type: text/css' <<<"${css_headers}" || fail "the theme is not 
 grep -qi 'cache-control: public, max-age=0, must-revalidate' <<<"${css_headers}" \
   || fail "the theme is cached without revalidation, so it would outlive an upgrade"
 css_body="$(curl -s --max-time 10 "${base}/_lemonseed/lemonseed.css")"
-grep -q -- '--accent' <<<"${css_body}" || fail "the theme root lost its palette variables"
+# The old accent variable was renamed when the typewriter toolkit replaced it
+# (M10 #50); assert a current pen token so the check tracks the shipped theme.
+grep -q -- '--pencil' <<<"${css_body}" || fail "the theme root lost its palette variables"
 grep -q '.cp-down .card' <<<"${css_body}" || fail "the not-ready page's rules are not in the shared theme"
 
 # --- the expired-session contract, body by body ---------------------------------

@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 from html import escape
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
@@ -37,6 +38,7 @@ import hardware
 import hardware_password
 import journal
 import module_manager
+import openai_endpoint
 import owui_policy
 import owui_portal
 import sessions
@@ -3885,7 +3887,7 @@ def _fmt_utc(iso: Optional[str]) -> str:
     return utc.strftime("%Y-%m-%d %H:%M UTC")
 
 
-# --- The settings control panel: one rail, five panes (M7) -------------------
+# --- The settings control panel: one rail, a pane per tab (M7/M10) ----------
 
 # Bare-metal review finding: every control the admin has was stacked in one tall
 # column inside a 42rem iframe, so "change the model" and "add a person" were two
@@ -3934,6 +3936,10 @@ ICON_MODULES = _icon(
     '<rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/>'
     '<rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/>'
 )
+ICON_API = _icon(
+    '<circle cx="8.4" cy="12" r="3.6"/>'
+    '<path d="M11.9 10.7H20"/><path d="M16.2 9.8v2.2"/><path d="M18.6 10.1v2.1"/>'
+)
 ICON_POWER = _icon('<path d="M12 3.6v8"/><path d="M17.9 7.4a8 8 0 1 1-11.8.04"/>')
 
 # (pane suffix, rail label, icon). The order is the rail's order; the label must
@@ -3945,6 +3951,7 @@ SETTINGS_TABS: tuple[tuple[str, str, str], ...] = (
     ("people", "Users & Groups", ICON_PEOPLE),
     ("chat", "Open WebUI", ICON_CHAT),
     ("modules", "Modules", ICON_MODULES),
+    ("api", "API", ICON_API),
 )
 SETTINGS_FIRST_TAB = SETTINGS_TABS[0][0]
 
@@ -4205,7 +4212,7 @@ SETTINGS_JS = r"""
 // Rail switching. Every pane is already in the served HTML and only one is
 // unhidden, so the page reads with JS off and the smoke test can assert on
 // markup no browser had to produce.
-const SETTINGS_PANES = ['general', 'models', 'people', 'chat', 'modules'];
+const SETTINGS_PANES = ['general', 'models', 'people', 'chat', 'modules', 'api'];
 const SETTINGS_TAB_KEY = 'lemonseed-settings-tab';
 
 function selectSettingsTab(pane, remember) {
@@ -4262,6 +4269,283 @@ function initSettingsRail() {
   selectSettingsTab(settingsTabFromUrl(), false);
 }
 initSettingsRail();
+"""
+
+ENDPOINT_JS = r"""
+// OpenAI-compatible endpoint panel (M10 #47). Server-rendered first, then kept
+// fresh by polling; keys are minted and revoked only through the admin routes.
+function endpointNote(text, bad) {
+  const note = document.getElementById('endpoint-note');
+  if (!note) return;
+  note.textContent = text || '';
+  note.hidden = !text;
+  note.className = 'owui-status' + (bad ? ' bad' : '');
+}
+
+let _endpointEnabled = false;
+
+function endpointCopyText(text) {
+  // navigator.clipboard exists only in a secure context; the portal is plain
+  // HTTP on *.local, so the execCommand fallback is the working path (D-45).
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(() => endpointCopyFallback(text));
+    return;
+  }
+  endpointCopyFallback(text);
+}
+
+function endpointCopyFallback(text) {
+  const scratch = document.createElement('textarea');
+  scratch.value = text;
+  scratch.setAttribute('readonly', '');
+  scratch.style.position = 'fixed';
+  scratch.style.opacity = '0';
+  document.body.appendChild(scratch);
+  scratch.select();
+  try {
+    document.execCommand('copy');
+  } catch (err) { /* nothing more this browser can do */ }
+  document.body.removeChild(scratch);
+}
+
+function endpointCopied(btn, text) {
+  const value = String(text || '');
+  if (!value) return;
+  endpointCopyText(value);
+  btn.textContent = 'Copied';
+}
+
+function endpointModelLine(name) {
+  const line = document.createElement('span');
+  line.className = 'endpoint-model-line';
+  const code = document.createElement('code');
+  code.textContent = name;
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.dataset.endpointCopy = name;
+  copy.textContent = 'Copy';
+  line.appendChild(code);
+  line.appendChild(copy);
+  return line;
+}
+
+function endpointRender(data) {
+  const enabled = !!data.enabled;
+  _endpointEnabled = enabled;
+  const stateEl = document.getElementById('endpoint-state');
+  if (stateEl) {
+    stateEl.textContent = enabled ? 'enabled' : 'disabled';
+    stateEl.className = 'state ' + (enabled ? 'ok' : 'wait');
+  }
+  const toggleBtn = document.getElementById('endpoint-toggle');
+  if (toggleBtn) toggleBtn.textContent = enabled ? 'Disable endpoint' : 'Enable endpoint';
+  const urlEl = document.getElementById('endpoint-url');
+  if (urlEl && data.url) urlEl.textContent = data.url;
+  const modelsEl = document.getElementById('endpoint-models');
+  if (modelsEl && Array.isArray(data.models)) {
+    // One model per line. Rebuild only when the set changes so a just-copied
+    // button keeps its "Copied" label across polls.
+    const key = data.models.join('|');
+    if (modelsEl.dataset.modelKey !== key) {
+      modelsEl.textContent = '';
+      for (const model of data.models) modelsEl.appendChild(endpointModelLine(String(model)));
+      modelsEl.dataset.modelKey = key;
+    }
+  }
+  const tbody = document.getElementById('endpoint-keys');
+  if (!tbody) return;
+  tbody.textContent = '';
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  if (keys.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'owui-hint';
+    td.textContent = 'No keys yet.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+  for (const key of keys) {
+    const tr = document.createElement('tr');
+    function cell(text, mono, extraClass) {
+      const td = document.createElement('td');
+      if (extraClass) td.className = extraClass;
+      if (mono) {
+        const code = document.createElement('code');
+        code.textContent = text;
+        td.appendChild(code);
+      } else {
+        td.textContent = text;
+      }
+      return td;
+    }
+    tr.appendChild(cell(key.label || ''));
+    tr.appendChild(cell(key.prefix || '', true, 'col-prefix'));
+    tr.appendChild(cell(String(key.created_at || '').replace('T', ' ').slice(0, 16) || '—'));
+    const used = key.last_used_at
+      ? String(key.last_used_at).replace('T', ' ').slice(5, 20)
+        + ' · ' + String(key.request_count || 1) + ' req'
+      : 'never';
+    tr.appendChild(cell(used, false, 'col-wrap'));
+    const actions = document.createElement('td');
+    actions.className = 'col-actions';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn ghost danger';
+    btn.dataset.endpointRevoke = String(key.id || '');
+    btn.dataset.label = String(key.label || '');
+    btn.textContent = 'Revoke';
+    actions.appendChild(btn);
+    tr.appendChild(actions);
+    tbody.appendChild(tr);
+  }
+}
+
+async function refreshEndpoint() {
+  try {
+    const res = await portalFetch('/_lemonseed/api/endpoint');
+    if (!res.ok) return;
+    endpointRender(await res.json());
+  } catch (_err) {}
+}
+
+// Show a newly minted key exactly once, in the same read-only field + Copy
+// button shape as the Hardware password dialog: plain HTTP has no secure
+// clipboard context, so execCommand is the working path.
+function endpointShowKey(token, label) {
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.readOnly = true;
+  field.autocomplete = 'off';
+  field.value = token || '';
+  field.style.userSelect = 'all';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn';
+  copy.textContent = 'Copy to clipboard';
+  copy.addEventListener('click', () => {
+    field.focus();
+    field.select();
+    endpointCopyText(token || '');
+    copy.textContent = 'Copied';
+  });
+  const row = document.createElement('div');
+  row.className = 'owui-actions';
+  row.appendChild(copy);
+  dialog({
+    title: 'Copy this API key now',
+    copy: 'This is the only time Lemonseed shows the key for "' + (label || 'this app')
+      + '". Copy it into the app before closing; if you lose it, revoke it and create a new one.',
+    dismiss: null,
+    actions: [{label: 'Close', kind: 'primary', value: null, primary: true}],
+    build: function (api) {
+      api.body.appendChild(field);
+      api.body.appendChild(row);
+    },
+  });
+}
+
+async function endpointToggle() {
+  const want = !_endpointEnabled;
+  endpointNote('', false);
+  try {
+    const res = await portalFetch('/_lemonseed/api/endpoint/toggle', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enabled: want}),
+    });
+    if (!res.ok) {
+      endpointNote(await portalError(res, 'The appliance refused to change the endpoint.'), true);
+      return;
+    }
+    endpointRender(await res.json());
+  } catch (_err) {}
+}
+
+async function endpointCreateKey() {
+  endpointNote('', false);
+  const label = await dialogPrompt(
+    'Create an API key',
+    'Give this key a name so you can tell apps apart, for example "Hermes on phone".',
+    {label: 'Key label', confirmLabel: 'Create key', maxLength: 64}
+  );
+  if (label === null) return;
+  const trimmed = String(label).trim();
+  if (!trimmed) {
+    endpointNote('A key needs a label.', true);
+    return;
+  }
+  try {
+    const res = await portalFetch('/_lemonseed/api/endpoint/keys', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({label: trimmed}),
+    });
+    if (!res.ok) {
+      endpointNote(await portalError(res, 'The appliance refused to create the key.'), true);
+      return;
+    }
+    const data = await res.json();
+    endpointShowKey(data.token || '', data.key ? data.key.label : trimmed);
+    endpointRender(data);
+  } catch (_err) {}
+}
+
+async function endpointRevoke(id, label) {
+  endpointNote('', false);
+  const go = await dialogConfirm(
+    'Revoke this key?',
+    'Any app using "' + (label || id)
+      + '" stops working immediately. You cannot undo this; create a new key if you need it again.',
+    {confirmLabel: 'Revoke key', danger: true}
+  );
+  if (!go) return;
+  try {
+    const res = await portalFetch(
+      '/_lemonseed/api/endpoint/keys/' + encodeURIComponent(id) + '/revoke',
+      {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({})}
+    );
+    if (!res.ok) {
+      endpointNote(await portalError(res, 'The appliance refused to revoke the key.'), true);
+      return;
+    }
+    endpointRender(await res.json());
+  } catch (_err) {}
+}
+
+(function initEndpointPanel() {
+  const toggleBtn = document.getElementById('endpoint-toggle');
+  if (toggleBtn) toggleBtn.addEventListener('click', endpointToggle);
+  const createBtn = document.getElementById('endpoint-create-key');
+  if (createBtn) createBtn.addEventListener('click', endpointCreateKey);
+  const urlEl = document.getElementById('endpoint-url');
+  const copyUrlBtn = document.getElementById('endpoint-copy-url');
+  if (urlEl && copyUrlBtn) {
+    copyUrlBtn.addEventListener('click', () => endpointCopied(copyUrlBtn, urlEl.textContent || ''));
+  }
+  // Model rows are re-rendered by polling; delegate so their Copy buttons work
+  // without rebinding on every render.
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('[data-endpoint-copy]') : null;
+    if (!btn) return;
+    endpointCopied(btn, btn.dataset.endpointCopy);
+  });
+  const tbody = document.getElementById('endpoint-keys');
+  if (tbody) {
+    tbody.addEventListener('click', function (ev) {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-endpoint-revoke]') : null;
+      if (!btn) return;
+      endpointRevoke(btn.dataset.endpointRevoke, btn.dataset.label);
+    });
+  }
+  refreshEndpoint();
+  setInterval(refreshEndpoint, 5000);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refreshEndpoint();
+  });
+})();
+
 """
 
 # Power controls (P5). Only the two the appliance can do honestly today; update
@@ -4869,6 +5153,49 @@ def page_settings_content(snap: dict[str, Any]) -> bytes:
     # value /api/system carries); "latest" is filled by the panel's JS, which
     # polls /_lemonseed/api/update — the one place the check result lives.
     running_version = escape(str(snap.get("version") or "unknown"))
+    # M10 #47: OpenAI-compatible endpoint toggle + client keys (portal panel).
+    endpoint = openai_endpoint.view()
+    ep_enabled = bool(endpoint.get("enabled"))
+    ep_state_label = "enabled" if ep_enabled else "disabled"
+    ep_state_class = "ok" if ep_enabled else "wait"
+    ep_toggle_label = "Disable endpoint" if ep_enabled else "Enable endpoint"
+    ep_url = f"http://{primary_mdns_slug()}.local/v1"
+    ep_model_items = endpoint.get("models") or []
+    ep_models = ""
+    for model_item in ep_model_items:
+        model_name = escape(str(model_item))
+        ep_models += (
+            '<span class="endpoint-model-line">'
+            f'<code>{model_name}</code>'
+            f'<button type="button" data-endpoint-copy="{model_name}">Copy</button></span>'
+        )
+    if not ep_models:
+        ep_models = '<span class="endpoint-model-line"><code>—</code></span>'
+    ep_key_rows = ""
+    for item in endpoint.get("keys") or []:
+        if not isinstance(item, dict):
+            continue
+        label = escape(str(item.get("label") or ""))
+        prefix = escape(str(item.get("prefix") or ""))
+        created_raw = str(item.get("created_at") or "")
+        created = escape(created_raw.replace("T", " ")[:16]) if created_raw else "—"
+        used_raw = str(item.get("last_used_at") or "")
+        count = int(item.get("request_count") or 0)
+        used = (
+            escape(used_raw.replace("T", " ")[5:20]) + f" · {count} req"
+            if used_raw
+            else "never"
+        )
+        key_id = escape(str(item.get("id") or ""))
+        ep_key_rows += (
+            f'<tr><td>{label}</td><td class="col-prefix"><code>{prefix}</code></td>'
+            + f"<td>{created}</td>" + f'<td class="col-wrap">{used}</td>'
+            '<td class="col-actions"><button type="button" class="btn ghost danger" '
+            f'data-endpoint-revoke="{key_id}" data-label="{label}">Revoke</button></td></tr>'
+        )
+    if not ep_key_rows:
+        ep_key_rows = '<tr><td colspan="5" class="owui-hint">No keys yet.</td></tr>'
+
 
     body = f"""<!DOCTYPE html>
 <html lang="en"><head>
@@ -4925,17 +5252,6 @@ lights and no network, until someone presses the power button on the box.</p>
 <button type="button" id="hwpw-reveal" disabled>Reveal</button>
 <button type="button" id="hwpw-info">What is this?</button>
 </div>
-</section>
-<section class="panel">
-<h2>API</h2>
-<details>
-<summary style="cursor:pointer;color:var(--muted)">System API Data</summary>
-<p class="lede" id="chat-reason">{reason}</p>
-<p class="lede"><a style="color:var(--accent)" href="/api/hardware">/api/hardware</a> ·
-<a style="color:var(--accent)" href="/api/chat">/api/chat</a> ·
-<a style="color:var(--accent)" href="/api/modules">/api/modules</a> ·
-<a style="color:var(--accent)" href="/api/system">/api/system</a></p>
-</details>
 </section>
 </div>
 <div class="pane" id="pane-models" role="tabpanel" aria-labelledby="tab-models" tabindex="-1" hidden>
@@ -5014,12 +5330,61 @@ the first of them; the others appear here as they become installable.</p>
 <div id="module-catalog"></div>
 </section>
 </div>
+<div class="pane" id="pane-api" role="tabpanel" aria-labelledby="tab-api" tabindex="-1" hidden>
+<section class="panel" id="api-endpoint">
+<h2>OpenAI-compatible endpoint</h2>
+<p class="lede" id="endpoint-intro">Turn on an OpenAI-compatible API so other apps on your network can use this appliance's models. Only admins can create and revoke keys. Keys are only displayed once and are not stored by the appliance; make sure to copy the key when it is created.</p>
+<div class="row">
+<span class="name">endpoint</span>
+<div class="owui-actions endpoint-row-controls">
+<span class="state {ep_state_class}" id="endpoint-state">{ep_state_label}</span>
+<button type="button" id="endpoint-toggle">{ep_toggle_label}</button>
+</div>
+</div>
+<div class="row">
+<span class="name">base URL</span>
+<div class="owui-actions endpoint-row-controls endpoint-copy-value">
+<code id="endpoint-url">{escape(ep_url)}</code>
+<button type="button" id="endpoint-copy-url">Copy</button>
+</div>
+</div>
+<div class="row endpoint-top">
+<span class="name">models</span>
+<div class="owui-actions endpoint-model-list" id="endpoint-models">{ep_models}</div>
+</div>
+<p class="owui-hint">Every key can use every model listed here.</p>
+<p class="owui-status" id="endpoint-note" hidden></p>
+<hr class="api-divide"/>
+<p class="lede" id="endpoint-key-intro">Keys enable applications to connect to the OpenAI compatible endpoint. Create one key for each application that connects, rather than reusing a key across many applications. The key will be displayed once so be sure to capture it before saving; you cannot view it again.</p>
+<div class="table-wrap">
+<table class="grid endpoint-key-table" id="endpoint-key-table">
+<thead><tr><th scope="col">Key label</th><th scope="col" class="col-prefix">Prefix</th><th scope="col">Created</th><th scope="col" class="col-wrap">Last used</th><th scope="col" class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
+<tbody id="endpoint-keys">{ep_key_rows}</tbody>
+</table>
+</div>
+<div class="owui-actions">
+<button type="button" id="endpoint-create-key">Create key</button>
+</div>
+</section>
+<section class="panel" id="api-legacy">
+<h2>Lemonseed API</h2>
+<details>
+<summary style="cursor:pointer;color:var(--muted)">System API Data</summary>
+<p class="lede" id="chat-reason">{reason}</p>
+<p class="lede"><a style="color:var(--accent)" href="/api/hardware">/api/hardware</a> ·
+<a style="color:var(--accent)" href="/api/chat">/api/chat</a> ·
+<a style="color:var(--accent)" href="/api/modules">/api/modules</a> ·
+<a style="color:var(--accent)" href="/api/system">/api/system</a></p>
+</details>
+</section>
+</div>
 </div>
 </main>
 <script>{DIALOG_JS}</script>
 <script>{PORTAL_FETCH_JS}</script>
 <script>{UPDATE_JS}</script>
 <script>{HWPW_JS}</script>
+<script>{ENDPOINT_JS}</script>
 <script>{SETTINGS_JS}</script>
 <script>{MODEL_PICKER_JS}</script>
 <script>{MODULES_JS}</script>
@@ -6312,6 +6677,131 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(409, result)
 
+    # ------------------------------------------------------------------
+    # OpenAI-compatible endpoint toggle + client keys (M10 #47).
+    #
+    # The LAN surface lives on the gateway (:80, prefix /v1/). nginx runs an
+    # internal auth_request against GET /_lemonseed/api/endpoint-auth and only
+    # then proxies to LiteLLM with the master key injected. The admin routes
+    # below are gated at the edge (adminGate) *and* here (_require_admin), like
+    # every other secret surface.
+    # ------------------------------------------------------------------
+
+    def _endpoint_view(self) -> dict[str, Any]:
+        payload = openai_endpoint.view()
+        payload["url"] = f"http://{primary_mdns_slug()}.local/v1"
+        return payload
+
+    def _handle_endpoint_get(self) -> None:
+        self._json(HTTPStatus.OK.value, self._endpoint_view())
+
+    def _handle_endpoint_toggle_post(self, raw: bytes) -> None:
+        try:
+            data = json.loads(raw.decode() or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json(HTTPStatus.BAD_REQUEST.value, {"detail": "Expected a JSON body."})
+            return
+        enabled = data.get("enabled") if isinstance(data, dict) else None
+        if not isinstance(enabled, bool):
+            self._json(
+                HTTPStatus.BAD_REQUEST.value,
+                {"detail": 'Send an object like {"enabled": true}.'},
+            )
+            return
+        try:
+            result = openai_endpoint.set_enabled(enabled, actor=self._actor())
+        except ValueError as exc:
+            self._json(HTTPStatus.BAD_REQUEST.value, {"detail": str(exc)})
+            return
+        if result.get("state") != "ok":
+            self._json(
+                HTTPStatus.SERVICE_UNAVAILABLE.value,
+                {"detail": str(result.get("reason") or "Could not save the setting.")},
+            )
+            return
+        payload = self._endpoint_view()
+        payload["state"] = "ok"
+        self._json(HTTPStatus.OK.value, payload)
+
+    def _handle_endpoint_key_create_post(self, raw: bytes) -> None:
+        try:
+            data = json.loads(raw.decode() or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json(HTTPStatus.BAD_REQUEST.value, {"detail": "Expected a JSON body."})
+            return
+        label = data.get("label") if isinstance(data, dict) else None
+        try:
+            result = openai_endpoint.create_key(
+                label if isinstance(label, str) else "", actor=self._actor()
+            )
+        except ValueError as exc:
+            self._json(HTTPStatus.BAD_REQUEST.value, {"detail": str(exc)})
+            return
+        if result.get("state") != "ok":
+            self._json(
+                HTTPStatus.SERVICE_UNAVAILABLE.value,
+                {"detail": str(result.get("reason") or "Could not store the key.")},
+            )
+            return
+        payload = self._endpoint_view()
+        payload["token"] = str(result.get("token") or "")
+        payload["key"] = result.get("key")
+        payload["state"] = "ok"
+        self._json(HTTPStatus.CREATED.value, payload)
+
+    def _handle_endpoint_key_revoke_post(self, key_id: str) -> None:
+        result = openai_endpoint.revoke_key(key_id, actor=self._actor())
+        if result.get("state") == "not_found":
+            self._json(
+                HTTPStatus.NOT_FOUND.value,
+                {"detail": "That key is unknown or was already revoked."},
+            )
+            return
+        if result.get("state") != "ok":
+            self._json(
+                HTTPStatus.SERVICE_UNAVAILABLE.value,
+                {"detail": str(result.get("reason") or "Could not revoke the key.")},
+            )
+            return
+        payload = self._endpoint_view()
+        payload["state"] = "ok"
+        self._json(HTTPStatus.OK.value, payload)
+
+    def _handle_endpoint_auth_get(self) -> None:
+        result = openai_endpoint.authorize(self.headers.get("Authorization", ""))
+        state = str(result.get("state") or "")
+        if state == "ok":
+            self.send_response(HTTPStatus.OK.value)
+            self.send_header(
+                openai_endpoint.UPSTREAM_KEY_HEADER,
+                str(result.get("upstream_key") or ""),
+            )
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        detail, err_type = {
+            openai_endpoint.ERROR_INVALID: ("Invalid or revoked API key.", "authentication_error"),
+            openai_endpoint.ERROR_DISABLED: (
+                "The OpenAI-compatible endpoint is disabled.",
+                "invalid_request_error",
+            ),
+            openai_endpoint.ERROR_UNAVAILABLE: (
+                "The appliance cannot verify API keys right now.",
+                "server_error",
+            ),
+        }.get(state, ("API key verification failed.", "server_error"))
+        status = {
+            openai_endpoint.ERROR_INVALID: HTTPStatus.UNAUTHORIZED.value,
+            openai_endpoint.ERROR_DISABLED: HTTPStatus.FORBIDDEN.value,
+            openai_endpoint.ERROR_UNAVAILABLE: HTTPStatus.SERVICE_UNAVAILABLE.value,
+        }.get(state, HTTPStatus.INTERNAL_SERVER_ERROR.value)
+        self._json(
+            status,
+            {"error": {"message": detail, "type": err_type, "code": state}},
+            extra_headers=[(openai_endpoint.DENIAL_HEADER, state)],
+        )
+
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         query = parse_qs(urlparse(self.path).query)
@@ -6397,6 +6887,19 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_admin():
                 return
             self._handle_update_get()
+            return
+        if path == "/_lemonseed/api/endpoint":
+            # M10 #47: endpoint toggle + client-key view (admin-only here and in
+            # nginx, like every other secret surface).
+            if not self._require_admin():
+                return
+            self._handle_endpoint_get()
+            return
+        if path == "/_lemonseed/api/endpoint-auth":
+            # Internal auth_request target for the gateway's /v1/ location: no
+            # session/admin header — the client Bearer key is the credential.
+            # Never exposed on :80 (nginx marks its proxy location internal).
+            self._handle_endpoint_auth_get()
             return
         if path == "/_lemonseed/api/hardware-password":
             # M8 P7: presence only. The value itself crosses the wire only on
@@ -6728,6 +7231,30 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._handle_update_channel_post(raw)
             return
+        if path == "/_lemonseed/api/endpoint-auth":
+            self._handle_endpoint_auth_get()
+            return
+        if path == "/_lemonseed/api/endpoint/toggle":
+            # M10 #47: admin-only at the edge (adminGate) and here.
+            if not self._require_admin():
+                return
+            self._handle_endpoint_toggle_post(raw)
+            return
+        if path == "/_lemonseed/api/endpoint/keys":
+            if not self._require_admin():
+                return
+            self._handle_endpoint_key_create_post(raw)
+            return
+        if path.startswith("/_lemonseed/api/endpoint/keys/"):
+            if not self._require_admin():
+                return
+            rest = path[len("/_lemonseed/api/endpoint/keys/") :]
+            key_id, _, verb = rest.partition("/")
+            if key_id and verb == "revoke":
+                self._handle_endpoint_key_revoke_post(key_id)
+                return
+            self._json(404, {"error": "not found"})
+            return
         if path != "/setup":
             self._json(404, {"error": "not found"})
             return
@@ -6791,7 +7318,10 @@ class Handler(BaseHTTPRequestHandler):
         # user yet and the client is always loopback). Logging both doubles the
         # channel with no information — and the verify is the one path that
         # fires constantly (BM-4 review).
-        if getattr(self, "path", "").split("?", 1)[0] == "/_lemonseed/session-verify":
+        if getattr(self, "path", "").split("?", 1)[0] in (
+            "/_lemonseed/session-verify",
+            "/_lemonseed/api/endpoint-auth",
+        ):
             return
         forwarded = str(self.headers.get("X-Forwarded-For") or "")
         ip = forwarded.split(",")[0].strip() or (self.client_address[0] if self.client_address else "-")
