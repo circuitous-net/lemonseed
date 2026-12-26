@@ -16,7 +16,7 @@ POSTGRES_ENV = Path("/var/lib/lemonseed/data/secrets/postgres.env")
 SECRETS_MODULES = Path("/var/lib/lemonseed/data/secrets/modules")
 CP_DB_NAME = "lemonseed_cp"
 CP_ROLE = "lemonseed_cp"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 # Shape created by ``_create_cp_tables`` (all `CREATE TABLE IF NOT EXISTS`).
 # A database with no recorded version is assumed to be at this shape, because
 # that is what the table creation immediately preceding the migration run leaves
@@ -350,6 +350,31 @@ def _migrate_v7(cur) -> None:
     )
 
 
+def _migrate_v8(cur) -> None:
+    """M10 #47 — client keys for the OpenAI-compatible endpoint.
+
+    Additive, like every migration (``test_only_additive_migration_sql`` bans
+    destructive DDL here). Only a SHA-256 digest and a display prefix are
+    stored; plaintext exists once in the creation response. ``revoked_at`` is
+    set by an UPDATE at runtime, never dropped — a revoked row stays for the
+    audit trail while verify refuses it.
+    """
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS endpoint_keys (
+          id TEXT PRIMARY KEY,
+          label TEXT NOT NULL,
+          key_hash TEXT NOT NULL UNIQUE,
+          prefix TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          revoked_at TIMESTAMPTZ,
+          last_used_at TIMESTAMPTZ,
+          request_count BIGINT NOT NULL DEFAULT 0
+        )
+        """
+    )
+
+
 # Append-only, ascending. Bumping SCHEMA_VERSION without registering the step is
 # caught by test_migrations_cover_the_declared_version.
 MIGRATIONS: tuple[Migration, ...] = (
@@ -363,6 +388,11 @@ MIGRATIONS: tuple[Migration, ...] = (
         7,
         "modules: module lifecycle table (state, version, settings, run_hash)",
         _migrate_v7,
+    ),
+    Migration(
+        8,
+        "endpoint_keys: OpenAI-compatible endpoint client keys (hash + prefix)",
+        _migrate_v8,
     ),
 )
 
@@ -875,3 +905,101 @@ def truncate_owui_config() -> dict:
     except Exception as exc:  # noqa: BLE001 — service boundary; caller reports
         return {"state": "error", "error": str(exc)[:300]}
     return {"state": "ready", "error": None}
+
+
+_ENDPOINT_KEY_COLUMNS = ("id", "label", "prefix", "created_at", "last_used_at", "request_count")
+
+
+def endpoint_snapshot(setting_key: str) -> dict[str, Any]:
+    """Portal view in one connection: toggle setting + active client keys.
+
+    Raises on a database failure so the caller reports it rather than showing
+    a misleadingly "disabled" state.
+    """
+    conn = cp_connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT value FROM cp_meta WHERE key = %s", (setting_key,))
+            srow = cur.fetchone()
+            cur.execute(
+                f"SELECT {', '.join(_ENDPOINT_KEY_COLUMNS)} FROM endpoint_keys"
+                " WHERE revoked_at IS NULL ORDER BY created_at DESC, id"
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    return {
+        "enabled": bool(srow) and srow[0] is True,
+        "keys": [dict(zip(_ENDPOINT_KEY_COLUMNS, row)) for row in rows],
+    }
+
+
+def endpoint_auth_check(setting_key: str, key_hash: str) -> dict[str, Any]:
+    """One verify round-trip: toggle setting + digest lookup by hash.
+
+    The gateway's auth_request calls this on every /v1/ request; a single
+    connection avoids the pg_isready fork per call. Raises on DB failure so
+    the caller fails closed (503 denial) instead of treating it as disabled.
+    """
+    conn = cp_connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT value FROM cp_meta WHERE key = %s", (setting_key,))
+            srow = cur.fetchone()
+            enabled = bool(srow) and srow[0] is True
+            if not enabled:
+                return {"enabled": False, "key_id": None, "revoked_at": None}
+            cur.execute(
+                "SELECT id, revoked_at FROM endpoint_keys WHERE key_hash = %s",
+                (key_hash,),
+            )
+            krow = cur.fetchone()
+    finally:
+        conn.close()
+    if not krow:
+        return {"enabled": True, "key_id": None, "revoked_at": None}
+    return {"enabled": True, "key_id": str(krow[0]), "revoked_at": krow[1]}
+
+
+def endpoint_key_insert(key_id: str, label: str, key_hash: str, prefix: str) -> None:
+    """Store a new client key row (digest + display prefix only)."""
+    conn = cp_connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO endpoint_keys (id, label, key_hash, prefix)"
+                " VALUES (%s, %s, %s, %s)",
+                (key_id, label, key_hash, prefix),
+            )
+    finally:
+        conn.close()
+
+
+def endpoint_key_revoke(key_id: str) -> Optional[str]:
+    """Mark a key revoked; returns its label when this call did the revoking."""
+    conn = cp_connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE endpoint_keys SET revoked_at = NOW()"
+                " WHERE id = %s AND revoked_at IS NULL RETURNING label",
+                (key_id,),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    return str(row[0]) if row else None
+
+
+def endpoint_key_touch(key_id: str) -> None:
+    """Best-effort usage accounting for the verify route."""
+    conn = cp_connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE endpoint_keys SET last_used_at = NOW(),"
+                " request_count = request_count + 1 WHERE id = %s",
+                (key_id,),
+            )
+    finally:
+        conn.close()

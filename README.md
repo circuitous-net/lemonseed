@@ -80,6 +80,7 @@ The gear icon in the upper right corner opens the Settings panel for your Lemons
 * **Users & Groups:** Manage users and groups on Lemonseed. This enables you to share Lemonseed with your family or friends and control the level of access each user has. This is also how you can set up content filters for more sensitive users.  
 * **Open WebUI:** The Lemonseed control plane controls a few settings in Open WebUI to ensure that the two can communicate. If you are having problems with Open WebUI, you can force a resynchronization or reset settings here.  
 * **Modules:** Lemonseed appliance capabilities can be expanded with the use of Modules, which can be configured in this panel.
+* **API:** Turn on an OpenAI-compatible API endpoint so other apps on your network can use this appliance's models, and create or revoke the keys those apps use. Only admins can manage keys; each key is shown once when it is created, so copy it into the app immediately.
 
 ### Manage Profile
 

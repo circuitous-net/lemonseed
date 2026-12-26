@@ -338,6 +338,17 @@ let
       done
     '';
   };
+  # M10 #47 - OpenAI-compatible endpoint on the existing :80 vhost (owner
+  # preference: no second listener port, so remote access can stay one origin).
+  # /v1/ bypasses the session gate BY DESIGN and authenticates with a CP-issued
+  # Bearer key instead; nginx runs an internal auth_request to the CP verify
+  # route, then injects LiteLLM's master key upstream. Denial codes arrive as a
+  # header on the subrequest response so clients get OpenAI-shaped JSON errors.
+  endpointVarDecls = ''
+    set $endpoint_denial_code "";
+    set $endpoint_upstream_key "";
+  '';
+
 in
 {
   networking.firewall.allowedTCPPorts = [ 80 ];
@@ -547,6 +558,7 @@ in
       # SquashFS, so it cannot fail the same way twice.
       extraConfig = ''
         ${authVarDecls}
+        ${endpointVarDecls}
         location @auth_unauthorized {
           # fetch() follows a 302 silently and hands back login HTML at HTTP
           # 200, so a client's `if (!res.ok)` can never fire: that is how an
@@ -561,6 +573,25 @@ in
           }
           return 302 /login?rd=$request_uri;
         }
+        # M10 #47: OpenAI-shaped JSON errors for the /v1/ endpoint. The denial
+        # code comes from the CP verify response header (invalid_api_key,
+        # endpoint_disabled, endpoint_unavailable); an absent code means nginx
+        # could not reach LiteLLM or the verifier itself.
+        location @endpoint_error {
+          default_type application/json;
+          add_header Access-Control-Allow-Origin "*" always;
+          if ($endpoint_denial_code = "invalid_api_key") {
+            return 401 '{"error":{"message":"Invalid or revoked API key.","type":"authentication_error","code":"invalid_api_key"}}';
+          }
+          if ($endpoint_denial_code = "endpoint_disabled") {
+            return 403 '{"error":{"message":"The OpenAI-compatible endpoint is disabled.","type":"invalid_request_error","code":"endpoint_disabled"}}';
+          }
+          if ($endpoint_denial_code = "endpoint_unavailable") {
+            return 503 '{"error":{"message":"The appliance cannot verify API keys right now.","type":"server_error","code":"endpoint_unavailable"}}';
+          }
+          return 502 '{"error":{"message":"The model service is not reachable right now.","type":"server_error","code":"upstream_unavailable"}}';
+        }
+
         location /_lemonseed/cp-down {
           internal;
           root ${cpStatic};
@@ -987,6 +1018,72 @@ in
       # the auth gate 401s to @auth_unauthorized and upstream failures go to
       # @owui_loading, both named locations with their own defaults — so the
       # only responses this relabels are proxied ones that omit Content-Type.
+      # M10 #47 - OpenAI-compatible endpoint toggle + client keys. Admin-only at
+      # the edge and in the CP, like every other secret surface; the LAN /v1/
+      # location below is separate and keyed by Bearer tokens instead.
+      locations."= /_lemonseed/api/endpoint" = {
+        proxyPass = "http://127.0.0.1:8080";
+        extraConfig = "${authGate}\n${adminGate}\n${cpProxy}\nerror_page 500 502 503 504 =503 /_lemonseed/cp-down;";
+      };
+      locations."/_lemonseed/api/endpoint/" = {
+        proxyPass = "http://127.0.0.1:8080";
+        extraConfig = "${authGate}\n${adminGate}\n${cpProxy}\nerror_page 500 502 503 504 =503 /_lemonseed/cp-down;";
+      };
+
+      # M10 #47 - internal auth_request target for the LAN endpoint (never
+      # LAN-facing). The client Bearer key is forwarded as Authorization to
+      # the CP verify route, which answers 200 + X-Lemonseed-Upstream-Key on
+      # success or a denial-code header. No micro-cache: revocation takes
+      # effect on the next request.
+      locations."= /_lemonseed/api/endpoint-auth" = {
+        proxyPass = "http://127.0.0.1:8080";
+        extraConfig = ''
+          internal;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header Authorization $http_authorization;
+        '';
+      };
+
+      # M10 #47 - OpenAI-compatible endpoint on :80 (owner preference over a
+      # second listener port). Deliberately does NOT include authGate/adminGate:
+      # Bearer-key clients have no session cookie, and the CP verify route is
+      # this surface's authentication layer. The master key never reaches the
+      # client - nginx overwrites Authorization from the verifier response.
+      locations."/v1/" = {
+        proxyPass = "http://127.0.0.1:4000";
+        extraConfig = ''
+          auth_request /_lemonseed/api/endpoint-auth;
+          auth_request_set $endpoint_upstream_key $upstream_http_x_lemonseed_upstream_key;
+          auth_request_set $endpoint_denial_code $upstream_http_x_endpoint_error;
+          proxy_set_header Authorization "Bearer $endpoint_upstream_key";
+          proxy_set_header Connection "";
+          proxy_http_version 1.1;
+          proxy_read_timeout 900s;
+          proxy_buffering off;
+          error_page 401 403 503 = @endpoint_error;
+          error_page 500 501 502 504 = @endpoint_error;
+          add_header Access-Control-Allow-Origin "*" always;
+          add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+          add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
+          if ($request_method = OPTIONS) {
+            add_header Access-Control-Allow-Origin "*" always;
+            add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+            add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
+            return 204;
+          }
+        '';
+      };
+
+      locations."= /v1" = {
+        extraConfig = ''
+          default_type application/json;
+          return 404 '{"error":{"message":"Use a path under /v1/ such as /v1/models or /v1/chat/completions.","type":"invalid_request_error","code":"unknown_path"}}';
+        '';
+      };
+
       locations."/" = {
         proxyPass = "http://lemonseed_owui";
         extraConfig = "    default_type application/json;\n${owuiGuards}\n${authGate}\nerror_page 502 503 504 = @owui_loading;\n${owuiProxy}";

@@ -412,6 +412,9 @@ class CpRouteExposureTests(unittest.TestCase):
         "/_lemonseed/api/update/rollback": ("authGate", "adminGate"),
         # The channel switch (M8 P3/P5): a settings change, same gate.
         "/_lemonseed/api/update/channel": ("authGate", "adminGate"),
+        # M10 #47: OpenAI-compatible endpoint toggle + admin-only client keys.
+        "/_lemonseed/api/endpoint": ("authGate", "adminGate"),
+        "/_lemonseed/api/endpoint/": ("authGate", "adminGate"),
         # /profile/ is the one *page* here. Pages are as easy to forget as APIs,
         # and forgetting this one would strand every non-admin: with no location
         # the catch-all hands it to Open WebUI, which answers 404.
@@ -481,6 +484,89 @@ class NginxLogTests(unittest.TestCase):
     def test_the_proxy_headers_hash_is_sized_for_the_gate(self) -> None:
         self.assertIn("proxy_headers_hash_max_size 1024;", self.text)
         self.assertIn("proxy_headers_hash_bucket_size 128;", self.text)
+
+
+class OpenAIEndpointSurfaceTests(unittest.TestCase):
+    """M10 #47: the LAN endpoint lives on the existing :80 gateway, not a second port.
+
+    The owner chose /v1/ on :80 (one origin keeps future remote access simple), so
+    this surface deliberately has no session gate. What must stay true instead:
+    only Bearer keys authenticate it via an internal CP verify subrequest, the
+    client never supplies LiteLLM's master key itself, streaming is unbuffered,
+    and every denial reaches the caller as OpenAI-shaped JSON.
+    """
+
+    def setUp(self) -> None:
+        self.text = GATEWAY.read_text(encoding="utf-8")
+
+    def test_v1_is_on_the_same_gateway_and_has_no_session_or_admin_gate(self) -> None:
+        body = _nix_location(self.text, "/v1/")
+        for forbidden in ("authGate", "adminGate", "owuiGuards"):
+            self.assertNotIn(forbidden, body)
+        self.assertNotIn("listen", body, "the endpoint must not open a second listener port")
+
+    def test_v1_authenticates_with_the_cp_bearer_verify_subrequest(self) -> None:
+        body = _nix_location(self.text, "/v1/")
+        self.assertIn("auth_request /_lemonseed/api/endpoint-auth;", body)
+        self.assertIn(
+            "auth_request_set $endpoint_upstream_key $upstream_http_x_lemonseed_upstream_key;",
+            body,
+        )
+        self.assertIn(
+            "auth_request_set $endpoint_denial_code $upstream_http_x_endpoint_error;",
+            body,
+        )
+
+    def test_client_authorization_is_overwritten_with_the_master_key(self) -> None:
+        """The master key comes from the verifier response, never the caller."""
+        body = _nix_location(self.text, "/v1/")
+        self.assertIn('proxy_set_header Authorization "Bearer $endpoint_upstream_key";', body)
+        self.assertNotIn("$http_authorization", body)
+
+    def test_v1_proxies_litellm_and_streams_unbuffered(self) -> None:
+        import litellm
+
+        body = _nix_location(self.text, "/v1/")
+        expected_target = "proxyPass = \"http://" + str(litellm.LITELLM_HOST_PORT) + "\";"
+        self.assertIn(expected_target, body)
+        self.assertIn("proxy_buffering off;", body)
+
+    def test_verify_location_is_internal_and_forwards_the_client_bearer(self) -> None:
+        body = _nix_location(self.text, "= /_lemonseed/api/endpoint-auth")
+        self.assertIn("internal;", body)
+        self.assertIn("proxy_set_header Authorization $http_authorization;", body)
+        for forbidden in ("authGate", "adminGate"):
+            self.assertNotIn(forbidden, body)
+
+    def test_portal_routes_are_admin_gated_with_the_cp_down_fallback(self) -> None:
+        for name in ("= /_lemonseed/api/endpoint", "/_lemonseed/api/endpoint/"):
+            with self.subTest(location=name):
+                body = _nix_location(self.text, name)
+                self.assertIn("authGate", body)
+                self.assertIn("adminGate", body)
+                self.assertIn(FIVE_XX + " /_lemonseed/cp-down;", body)
+
+    def test_endpoint_error_location_maps_every_denial_to_openai_json(self) -> None:
+        block = _blocks(self.text, "@").get("@endpoint_error")
+        self.assertTrue(block, "the @endpoint_error named location is missing")
+        for code in ("invalid_api_key", "endpoint_disabled",
+                     "endpoint_unavailable", "upstream_unavailable"):
+            self.assertIn(code, block)
+        from http import HTTPStatus
+
+        for status_enum in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN,
+                            HTTPStatus.SERVICE_UNAVAILABLE, HTTPStatus.BAD_GATEWAY):
+            self.assertIn("return " + str(status_enum.value), block)
+
+    def test_denial_and_upstream_variables_are_declared_in_the_server(self) -> None:
+        self.assertIn("set $endpoint_denial_code", self.text)
+        self.assertIn("set $endpoint_upstream_key", self.text)
+
+    def test_exact_v1_hints_clients_to_a_real_path(self) -> None:
+        body = _nix_location(self.text, "= /v1")
+        self.assertIn("/v1/models", body)
+        self.assertIn("unknown_path", body)
+
 
 
 if __name__ == "__main__":

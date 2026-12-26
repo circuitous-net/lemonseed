@@ -3910,10 +3910,13 @@ class OwuiConfigPanelTests(unittest.TestCase):
         self.assertIn('>Refresh status</button>', controls)
 
     def test_api_panel_is_titled(self) -> None:
-        """The raw-endpoints disclosure needs a home admins can recognize; it
-        is also where OpenAI-compatible access will be toggled."""
+        """The API rail pane owns two boxes: the OpenAI-compatible endpoint
+        controls and the raw-endpoints disclosure."""
         html = stub.page_settings_content(dict(self.SNAP)).decode()
-        self.assertEqual(html.count("<h2>API</h2>"), 1)
+        self.assertEqual(html.count("<h2>OpenAI-compatible endpoint</h2>"), 1)
+        self.assertEqual(html.count("<h2>Lemonseed API</h2>"), 1)
+        self.assertIn('id="pane-api"', html)
+        self.assertIn('<span class="rail-label">API</span>', html)
         self.assertIn('cursor:pointer;color:var(--muted)">System API Data</summary>', html)
         self.assertNotIn("Diagnostics", html)
         # /api/system, not /api/status: step 5 cut the open subset down to what
@@ -4030,11 +4033,13 @@ class SettingsControlPanelTests(unittest.TestCase):
         panes = self._panes()
         expected = {
             "general": ["<h2>Lemonade AI Engine</h2>", "<h2>Status</h2>", 'id="power"',
-                        'id="software-update"', "<h2>API</h2>", "System API Data"],
+                        'id="software-update"'],
             "models": ['id="model-picker"', "<h2>Large Language Model</h2>", 'id="model-cards"'],
             "people": ['id="accounts"', 'id="acct-people"', 'id="acct-groups"'],
             "chat": ['id="owui-config"', "<h2>Chat</h2>", 'id="owui-apply"'],
             "modules": ["<h2>Modules</h2>"],
+            "api": ["<h2>OpenAI-compatible endpoint</h2>", "<h2>Lemonseed API</h2>",
+                    'id="endpoint-state"', 'id="endpoint-toggle"', "System API Data"],
         }
         self.assertEqual(set(expected), set(panes))
         for pane, markers in expected.items():
@@ -4051,8 +4056,16 @@ class SettingsControlPanelTests(unittest.TestCase):
     def test_the_rail_labels_are_the_agreed_ones(self) -> None:
         self.assertEqual(
             re.findall(r'<span class="rail-label">([^<]*)</span>', self.html),
-            ["General", "AI Models", "Users &amp; Groups", "Open WebUI", "Modules"],
+            ["General", "AI Models", "Users &amp; Groups", "Open WebUI", "Modules", "API"],
         )
+
+    def test_settings_script_knows_every_tab(self) -> None:
+        """The rail click handler validates against SETTINGS_PANES; a tab the
+        script does not know silently falls back to General instead of opening."""
+        listed = re.findall(r"const SETTINGS_PANES = \[([^\]]*)\]", stub.SETTINGS_JS)
+        self.assertEqual(len(listed), 1, "SETTINGS_JS lost its pane list")
+        panes = [item.strip().strip("'") for item in listed[0].split(",")]
+        self.assertEqual(panes, [pane for pane, _label, _icon in stub.SETTINGS_TABS])
 
     def test_the_icons_are_inline_and_decorative(self) -> None:
         """No icon font, no request per icon, no text alternative to get wrong."""
@@ -4085,10 +4098,10 @@ class SettingsControlPanelTests(unittest.TestCase):
         self.assertIn('id="update-check"', pane)
         self.assertIn('id="update-install"', pane)
         self.assertIn('id="update-note"', pane)
-        # Order in the pane: Power, then Software update, then API. There is no
-        # Try-again button — a failed attempt leaves the CLI as the remedy.
+        # Order in the General pane: Power, then Software update. API controls
+        # live on their own tab now. There is no Try-again button — a failed
+        # attempt leaves the CLI as the remedy.
         self.assertLess(pane.index('id="power"'), pane.index('id="software-update"'))
-        self.assertLess(pane.index('id="software-update"'), pane.index("<h2>API</h2>"))
         self.assertNotIn('id="update-retry"', pane)
         self.assertNotIn("<h2>Version</h2>", pane, "the old top-of-pane section is gone")
 

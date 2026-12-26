@@ -231,6 +231,7 @@ class SchemaMigrationTests(unittest.TestCase):
                 " settings JSONB NOT NULL DEFAULT '{}', error TEXT, run_hash"
                 " TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL"
                 " DEFAULT NOW() )",
+                "CREATE TABLE IF NOT EXISTS endpoint_keys ( id TEXT PRIMARY KEY, label TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), revoked_at TIMESTAMPTZ, last_used_at TIMESTAMPTZ, request_count BIGINT NOT NULL DEFAULT 0 )",
             ],
         )
 

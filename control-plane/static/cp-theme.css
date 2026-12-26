@@ -340,6 +340,22 @@ input:focus-visible, select:focus-visible {
 .owui-actions button.danger { color: var(--red-ink); }
 .owui-actions button[disabled] { opacity: 0.45; cursor: not-allowed; }
 .owui-actions svg { flex: 0 0 auto; }
+/* --- API panel (M10 #47): copy controls, wrapped model rows & key cells -- */
+.row .owui-actions { margin: 0; justify-content: flex-end; }
+.row.endpoint-top { align-items: flex-start; }
+.endpoint-model-list {
+  flex-direction: column; align-items: stretch;
+  gap: var(--sp-1);
+}
+.endpoint-model-line { display: flex; justify-content: space-between; align-items: center; gap: .45rem; }
+.panel hr.api-divide {
+  border: none; border-top: 1px solid var(--line-soft);
+  margin: var(--sp-2) 0 var(--sp-1);
+}
+table.grid th.col-wrap, table.grid td.col-wrap,
+.endpoint-key-table .col-prefix code {
+  white-space: normal; overflow-wrap: anywhere;
+}
 .owui-hint {
   color: var(--ink-faint); font-size: 0.9rem; margin: var(--sp-0) 0 0;
   line-height: 1.5;
