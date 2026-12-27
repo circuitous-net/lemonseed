@@ -301,14 +301,19 @@ def family_ctx_size(family: dict[str, Any], entry: dict[str, Any]) -> Optional[i
     return None
 
 
-def _family_models(family: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _family_models(
+    family: dict[str, Any],
+    entries: list[dict[str, Any]],
+    platform_budgets: Optional[dict[str, Any]] = None,
+) -> list[dict[str, Any]]:
     """A family's discovery matches, best first, shaped for the portal.
 
     "Best" is the highest whatmodel.sh quality score (BM-2 feedback: largest
     is not best — Qwen3-Coder-Next out-sizes Qwen3.8 but scores lower);
     unscored models rank by size after scored ones. Each row keeps the field
     names the picker consumes (``weights_gb``, ``display_name``, ``id``,
-    ``score``).
+    ``score``). With ``platform_budgets`` every row also carries its M10
+    classification under ``fit`` (placement, speed gate, context window).
     """
     scores = load_scores()
     out: list[dict[str, Any]] = []
@@ -324,10 +329,17 @@ def _family_models(family: dict[str, Any], entries: list[dict[str, Any]]) -> lis
         row["id"] = entry["name"]
         row["family"] = str(family.get("id") or "")
         wm = _match_score(entry, scores)
+        row["_wm"] = wm
         row["score"] = (
             float(wm["score"]) if wm and isinstance(wm.get("score"), (int, float)) else None
         )
         row["ctx_size"] = family_ctx_size(family, entry)
+        if platform_budgets is not None:
+            try:
+                row["fit"] = classify_fit(row, platform_budgets)
+                _relax_with_measurement(row)
+            except Exception as exc:  # noqa: BLE001 — a math bug must never
+                print(f"catalog: classification failed for {row['id']}: {exc}", flush=True)
         out.append(row)
     # Score first (higher is better); unscored after scored, size desc within.
     out.sort(
@@ -407,12 +419,18 @@ def choice_exists() -> bool:
         return False
 
 
-def write_model_choice(family: str, model_id: Optional[str] = None) -> dict[str, Any]:
+def write_model_choice(
+    family: str, model_id: Optional[str] = None, bias: Optional[str] = None
+) -> dict[str, Any]:
     payload = {
         "family": family,
         "model_id": model_id,
+        # M10: fast/smart preference rides beside the pick (default smart);
+        # empty in the file means smart.
+        "bias": bias if bias in ("smart", "fast") else None,
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+    payload = {k: v for k, v in payload.items() if v is not None}
     try:
         CHOICE_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = CHOICE_FILE.with_suffix(".tmp")
@@ -422,6 +440,26 @@ def write_model_choice(family: str, model_id: Optional[str] = None) -> dict[str,
     except OSError as exc:
         print(f"model-choice persist: {exc}", flush=True)
     return payload
+
+
+def current_bias(choice: Optional[dict[str, Any]] = None) -> str:
+    """Active fast/smart bias (M10): the choice file's value, default smart."""
+    choice = choice if choice is not None else read_model_choice()
+    return "fast" if choice.get("bias") == "fast" else "smart"
+
+
+def update_bias(bias: str) -> dict[str, Any]:
+    """Persist a bias change without touching family/model_id (re-plans only)."""
+    if bias not in ("smart", "fast"):
+        raise ValueError(f"unknown bias: {bias}")
+    choice = read_model_choice()
+    return write_model_choice(
+        str(choice.get("family") or "auto"),
+        model_id=choice.get("model_id")
+        if isinstance(choice.get("model_id"), str)
+        else None,
+        bias=bias,
+    )
 
 
 def default_family_id(catalog: Optional[dict[str, Any]] = None) -> str:
@@ -548,13 +586,20 @@ def families_view(
     cat = catalog if catalog is not None else load_catalog()
     choice = read_model_choice()
     offline = entries is None and discover_models() is None
+    try:
+        platform_budgets = budgets.compute_budgets(hardware)
+    except Exception as exc:  # noqa: BLE001 — picker must render without math
+        print(f"catalog: budget computation failed ({exc})", flush=True)
+        platform_budgets = None
     out: list[dict[str, Any]] = []
     for family in cat.get("families") or []:
         if not isinstance(family, dict):
             continue
         family_id = str(family.get("id") or "")
         models = _family_models(
-            family, entries if entries is not None else discover_models() or []
+            family,
+            entries if entries is not None else discover_models() or [],
+            platform_budgets=platform_budgets,
         )
         best = models[0] if models else None
         loaded = bool(loaded_model) and any(
@@ -631,15 +676,27 @@ def resolve_plan_choice(
     model_id = choice.get("model_id")
     if family and family != "auto":
         matches = models_for_family(family, cat, entries)
+        try:
+            # M10: sticky picks are drawn from candidates that fit the box —
+            # a resident model below the context floor or over budget is not
+            # "what the user already has", it is what made the beta box slow.
+            attach_fits(matches, budgets.compute_budgets(hardware))
+        except Exception as exc:  # noqa: BLE001 — consent rule stands on rank alone
+            print(f"catalog: fit attach failed in plan ({exc})", flush=True)
+        ranked = bias_rank(matches, current_bias(choice))
         if isinstance(model_id, str) and model_id:
             for model in matches:
                 if model["name"] == model_id or model["raw_id"] == model_id:
                     return family, model, ""
         # No usable pin: hold what the user already has rather than adopting
         # whatever a catalog update just made "best" (consent rule above).
-        sticky = _sticky_pick(matches, loaded_model)
-        if sticky is not None:
-            best = matches[0]
+        # Sticky holds only among candidates that clear both gates — holding a
+        # known-slow or below-floor model is the beta-box bug all over again.
+        sticky = _sticky_pick(
+            [m for m in ranked if m.get("fit", {}).get("usable")], loaded_model
+        )
+        if sticky is not None and sticky.get("fit", {}).get("placement"):
+            best = auto_pick(ranked)
             note = (
                 f" Holding {_pretty_name(str(sticky['name']))} — you already "
                 f"have it; {_pretty_name(str(best['name']))} is available as an "
@@ -850,19 +907,40 @@ def plan_model(
 
     # Auto (or a chosen family with nothing offered): walk the families in
     # config order — default first — and take the first with an offering.
+    bias = current_bias(read_model_choice())
+    try:
+        platform_budgets = budgets.compute_budgets(hardware)
+    except Exception as exc:  # noqa: BLE001 — plan must degrade, not crash
+        print(f"catalog: budget computation failed in plan ({exc})", flush=True)
+        platform_budgets = None
     ordered = [f for f in (cat.get("families") or []) if isinstance(f, dict)]
     ordered.sort(key=lambda f: not bool(f.get("default")))
     user_chose_family = family_id not in ("auto",) and family_id != default_family_id(cat)
     for family in ordered:
         fid = str(family.get("id") or "")
-        models = _family_models(family, entries)
+        models = _family_models(family, entries, platform_budgets=platform_budgets)
         if not models:
             continue
+        # M10: auto planning ranks by the active bias and only among candidates
+        # that fit the box (placement exists) — a top-scoring model that cannot
+        # hold the floor context is not offered to auto users.
+        ranked = bias_rank(models, bias)
+        if not ranked:
+            continue
+        best = ranked[0]
         # Auto users get the same consent rule: hold resident/downloaded
         # weights instead of adopting a catalog update's new best.
-        best = models[0]
-        chosen = _sticky_pick(models, loaded_model) or best
+        usable_ranked = [m for m in ranked if m.get("fit", {}).get("usable")]
+        chosen = _sticky_pick(usable_ranked, loaded_model) or auto_pick(ranked)
+        if chosen is None:
+            continue
         pretty = _pretty_name(str(chosen["name"]))
+        spill_note = (
+            " It runs partly from system memory, so replies come back slower."
+            if isinstance(chosen.get("fit"), dict)
+            and chosen["fit"].get("placement") == "spilled"
+            else ""
+        )
         hold_note = (
             f" (holding your current model; {_pretty_name(best['name'])} "
             f"is available as an update in the model picker)"
@@ -877,12 +955,12 @@ def plan_model(
         elif vram > 0:
             reason = (
                 f"Selected {pretty} (family {fid}) for {vram:g} GiB GPU VRAM "
-                f"and {ram:g} GiB system RAM.{hold_note}"
+                f"and {ram:g} GiB system RAM.{hold_note}{spill_note}"
             )
         else:
             reason = (
                 f"Selected {pretty} (family {fid}) for CPU inference "
-                f"with {ram:g} GiB system RAM.{hold_note}"
+                f"with {ram:g} GiB system RAM.{hold_note}{spill_note}"
             )
         return {
             "state": "selected",
@@ -934,6 +1012,33 @@ _QUANT_BYTES_PER_PARAM = (
     ("iq4", 0.5), ("q4", 0.5), ("iq3", 0.4), ("q3", 0.4),
     ("q2", 0.32), ("q5", 0.6), ("q6", 0.72), ("q8", 1.0), ("f16", 2.0),
 )
+
+# Smart-bias margin (score points): never trade ~4x decode speed for less.
+SCORE_MARGIN = 2.0
+
+
+def _relax_with_measurement(row: dict[str, Any]) -> None:
+    """Fold a real measurement over the derived projection (phase 3).
+
+    A measured decode rate on this box supersedes the conservative RAM-
+    bandwidth lower bound: if lemond's usage log shows this model actually
+    decoding above the speed floor here, it is eligible — the projection was
+    only ever a stand-in for data. Context-floor and native-window gates are
+    NOT relaxed by measurements; they are budget facts, not projections.
+    """
+    fit = row.get("fit")
+    if not isinstance(fit, dict) or not fit.get("placement"):
+        return
+    import calibration
+
+    measured = calibration.measured_tps(str(row.get("raw_id") or row.get("name") or ""))
+    if not measured:
+        return
+    fit["measured_tps"] = round(float(measured), 2)
+    if float(measured) >= budgets.MIN_USABLE_TPS and not fit["usable"]:
+        fit["meets_speed_floor"] = True
+        fit["slow"] = False
+        fit["usable"] = fit["ctx_window_tokens"] >= budgets.CTX_FLOOR_TOKENS
 
 
 def _quant_bytes_per_param(checkpoint: str) -> float:
@@ -1177,3 +1282,77 @@ def load_options_for(
         "below_floor": below_floor,
         "placement": fit.get("placement"),
     }
+
+
+def attach_fits(models: list[dict[str, Any]], platform_budgets: dict[str, Any]) -> None:
+    """Ensure every row carries its M10 classification under ``fit``."""
+    for m in models:
+        if not isinstance(m.get("fit"), dict):
+            try:
+                m["fit"] = classify_fit(m, platform_budgets)
+            except Exception as exc:  # noqa: BLE001 — display math only
+                print(f"catalog: classification failed for {m.get('id')}: {exc}", flush=True)
+        _relax_with_measurement(m)
+
+
+def _score_key(m: dict[str, Any]) -> tuple[int, float]:
+    return (m.get("score") is None, -(m.get("score") or 0.0))
+
+
+def bias_rank(models: list[dict[str, Any]], bias: str) -> list[dict[str, Any]]:
+    """Order a family's rows for auto-planning under the active M10 bias.
+
+    Only candidates with a placement (they fit their platform budget at the
+    floor context) are eligible — a model that cannot be served acceptably is
+    never auto-picked, however high it scores. Ranking applies to planning;
+    the picker still lists every offering.
+    """
+    eligible = [
+        m for m in models if isinstance(m.get("fit"), dict) and m["fit"].get("placement")
+    ]
+    usable_first = lambda m: (not m["fit"]["usable"],)  # noqa: E731
+    if bias == "fast":
+        # Smallest quant-aware weight reads per token wins (Q8 vs UD-Q4 of the
+        # same architecture order by bytes read, not active params); score
+        # breaks ties.
+        eligible.sort(
+            key=lambda m: (
+                usable_first(m),
+                round(float(m["fit"].get("weight_reads_per_token_gb") or 9_999.0), 3),
+                *_score_key(m),
+            )
+        )
+        return eligible
+    # Smart: quality score first; then the margin rule — a spilled top pick
+    # yields to a resident one within SCORE_MARGIN points (never trade ~4x
+    # decode speed for a couple of score points).
+    eligible.sort(key=lambda m: (usable_first(m), *_score_key(m)))
+    if eligible and eligible[0]["fit"].get("placement") == "spilled":
+        residents = [
+            (i, m)
+            for i, m in enumerate(eligible)
+            if m["fit"].get("placement") == "resident" and m["fit"]["usable"]
+        ]
+        if residents:
+            i, best_resident = max(residents, key=lambda pair: (pair[1].get("score") or 0.0))
+            if (best_resident.get("score") or 0.0) >= (eligible[0].get("score") or 0.0) - SCORE_MARGIN:
+                eligible.insert(0, eligible.pop(i))
+    return eligible
+
+
+def auto_pick(ranked: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The model to actually serve from a bias-ranked list.
+
+    Usable candidates win in rank order. If nothing clears both gates (the
+    CPU-only case), the fastest slow candidate is still offered — labeled
+    slow by its ``fit`` — rather than an empty plan.
+    """
+    if not ranked:
+        return None
+    for m in ranked:
+        if isinstance(m.get("fit"), dict) and m["fit"].get("usable"):
+            return m
+    return max(
+        ranked,
+        key=lambda m: float((m.get("fit") or {}).get("conservative_tps") or 0.0),
+    )

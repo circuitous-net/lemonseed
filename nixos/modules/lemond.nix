@@ -290,6 +290,10 @@ let
         chmod 0640 ${configJson}.tmp
         mv ${configJson}.tmp ${configJson}
       fi
+      # Usage-log dir for the M10 calibration ingest (created before lemond
+      # opens it; the daemon runs with a umask that keeps it private).
+      mkdir -p ${stateDir}/usage
+      chown lemonseed-lemond:lemonseed-lemond ${stateDir}/usage
       jq \
         --arg backend ${lib.escapeShellArg lemondBackend} \
         --arg cpu ${lib.escapeShellArg cpuBackendPath} \
@@ -312,6 +316,11 @@ let
           | .llamacpp.cpu_bin = $cpu
           | if $enableCuda then .llamacpp.cuda_bin = $cuda else . end
           | if $enableVulkan then .llamacpp.vulkan_bin = $vulkan else . end
+          # M10: measured decode t/s per model feeds the calibration table;
+          # content stays off (never log prompts to disk).
+          | .telemetry.usage_log.enabled = true
+          | .telemetry.usage_log.path = "${stateDir}/usage"
+          | .telemetry.usage_log.content = "none"
         ' ${configJson} > ${configJson}.tmp
       chown lemonseed-lemond:lemonseed-lemond ${configJson}.tmp
       chmod 0640 ${configJson}.tmp

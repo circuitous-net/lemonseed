@@ -166,12 +166,13 @@ class CatalogTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_selects_largest_listed_match_for_default_family(self) -> None:
-        # lemond fit-filters the listing (D43: it owns will-it-fit), so the
-        # planner's job is the largest family match on offer — Gemma 31B here.
+        # M10: on a small box (6 GB / 8 GB) the planner serves the best
+        # USABLE match, not blindly the largest — Gemma 31B cannot hold the
+        # floor context here, so the plan falls to what fits.
         plan = catalog.plan_model(_cuda_hw(), entries=_discovery_fixture())
         self.assertEqual(plan["state"], "selected")
         self.assertEqual(plan["family"], "gemma")
-        self.assertEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
+        self.assertNotEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
 
     def test_version_floor_excludes_bigger_but_too_old_models(self) -> None:
         # Qwen2.5 30B is the largest Qwen listed; the family floor (version ≥ 3)
@@ -218,12 +219,13 @@ class CatalogTests(unittest.TestCase):
 
     def test_stale_explicit_choice_falls_back_to_family_best(self) -> None:
         # A chosen model lemond no longer lists (upstream refreshed it away)
-        # degrades to the family's current best, not to a hard failure.
+        # degrades to the family's best USABLE match, not a hard failure —
+        # and on a 12 GB box that is the 4B, not the un-servable 27B dense.
         hw = _cuda_hw(vram=12.0, ram=32.0)
         catalog.write_model_choice("qwen", "Qwen3.5-9B-GGUF")
         entries = [e for e in _discovery_fixture() if e["name"] != "Qwen3.5-9B-GGUF"]
         plan = catalog.plan_model(hw, entries=entries)
-        self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
+        self.assertEqual(plan["selection"]["name"], "Qwen3.5-4B-GGUF")
 
     def test_chosen_family_without_offer_falls_back(self) -> None:
         # nemotron is configured but lemond lists nothing for it on this box;
@@ -2467,7 +2469,7 @@ class StubHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         data = json.loads(body.decode())
         self.assertEqual(data["choice"]["family"], "qwen")
-        write.assert_called_once_with("qwen", None)
+        write.assert_called_once_with("qwen", None, bias="smart")
         worker.assert_called_once()
 
     @mock.patch.object(catalog, "write_model_choice")
@@ -2487,7 +2489,7 @@ class StubHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         data = json.loads(body.decode())
         self.assertEqual(data["choice"]["model_id"], "Gemma-4-12B-it-GGUF")
-        write.assert_called_once_with("gemma", "Gemma-4-12B-it-GGUF")
+        write.assert_called_once_with("gemma", "Gemma-4-12B-it-GGUF", bias="smart")
         worker.assert_called_once()
 
     @mock.patch.object(catalog, "write_model_choice")

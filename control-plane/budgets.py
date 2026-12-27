@@ -74,27 +74,40 @@ def kv_dtype_ratio(k_dtype: str, v_dtype: str) -> float:
     return element / 2.0
 
 
+# The size→KV table below is lemond's engine heuristic, which assumes
+# 16 KV heads (MHA-era). Every model family we serve today uses GQA with
+# roughly a quarter of those heads, so the raw table over-estimates real KV
+# cost ~3–4× and would wrongly exclude models on small boxes at the 64k
+# floor. One derived correction, documented here — NOT a per-model catalog.
+# Revisit when lemond exposes GGUF-derived KV metadata (M10 D41): replace
+# the whole estimate with measured bytes/token.
+GQA_KV_HEAD_CORRECTION = 4.0
+
+
 def estimate_kv_bytes_per_token(model_size_gb: float) -> float:
-    """F16 KV bytes/token from the on-disk weights size — lemond's own
+    """KV bytes/token from the on-disk weights size — lemond's own
     model-size heuristic (estimate_kv_bytes_per_token_from_model_size,
-    src/cpp/include/lemon/auto_tune.h), mirrored so CP math and engine math
-    agree when GGUF metadata is unavailable. 16 KV heads assumed uniformly;
-    this is a conservative upper bound for GQA models.
+    src/cpp/include/lemon/auto_tune.h) with a GQA head-count correction.
+    Conservative for MHA-era models, accurate for current GQA families;
+    still an upper bound for extreme-MoE attention layouts. 16 KV heads
+    assumed before the correction (see GQA_KV_HEAD_CORRECTION).
     """
     size = max(float(model_size_gb or 0.0), 0.0)
     if size < 1.0:
-        return 128.0 * 1024.0
+        table = 128.0 * 1024.0
     elif size < 3.0:
-        return 224.0 * 1024.0
+        table = 224.0 * 1024.0
     elif size < 8.0:
-        return 256.0 * 1024.0
+        table = 256.0 * 1024.0
     elif size < 16.0:
-        return 320.0 * 1024.0
+        table = 320.0 * 1024.0
     elif size < 32.0:
-        return 512.0 * 1024.0
+        table = 512.0 * 1024.0
     elif size < 64.0:
-        return 640.0 * 1024.0
-    return 768.0 * 1024.0
+        table = 640.0 * 1024.0
+    else:
+        table = 768.0 * 1024.0
+    return table / GQA_KV_HEAD_CORRECTION
 
 
 def llamacpp_kv_args(k_dtype: str, v_dtype: str) -> str:

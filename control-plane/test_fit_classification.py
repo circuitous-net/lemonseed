@@ -87,11 +87,14 @@ class BetaBoxTests(unittest.TestCase):
     """8 GB VRAM / 32 GB RAM — the incident-report box."""
 
     def test_large_dense_is_unusable(self) -> None:
-        # 18.8 GB weights cannot fit VRAM+RAM once floor KV is charged: this
-        # is the model that shipped unusably slow before the design existed.
+        # 18.8 GB weights can no longer be rejected on space alone (corrected
+        # GQA KV fits the combined budget), but a dense spill reads the whole
+        # file per token: the speed floor rejects it — this is the incident
+        # model, and it must stay unusable.
         fit = _classify(_row("Qwen3.8-27B-it-GGUF", size=18.8, params_b=27.1), BETA)
-        self.assertIsNone(fit["placement"])
+        self.assertEqual(fit["placement"], "spilled")
         self.assertFalse(fit["usable"])
+        self.assertTrue(fit["slow"])
 
     def test_large_low_active_moe_spills_and_clears_the_floor(self) -> None:
         fit = _classify(_row("Gemma-4-26B-A4B-it-GGUF", size=14.0, params_b=25.6), BETA)
@@ -103,10 +106,11 @@ class BetaBoxTests(unittest.TestCase):
         self.assertEqual(fit["ctx_window_tokens"], 65536)
         self.assertEqual(fit["kv_k_dtype"], "q8_0")
 
-    def test_small_moe_is_usable_when_spilled(self) -> None:
+    def test_small_moe_is_usable(self) -> None:
+        # With the GQA-corrected KV slope a 4 GB MoE fits VRAM at the floor.
         fit = _classify(_row("LFM2.5-8B-A1B-GGUF", size=4.3, params_b=None), BETA)
-        self.assertEqual(fit["placement"], "spilled")
-        self.assertGreater(fit["conservative_tps"] or 0.0, budgets.MIN_USABLE_TPS)
+        self.assertEqual(fit["placement"], "resident")
+        self.assertTrue(fit["usable"])
 
     def test_tiny_model_fits_vram_resident(self) -> None:
         fit = _classify(_row("Tiny-0.5B-chat-GGUF", size=0.5, params_b=None), BETA)
@@ -141,7 +145,9 @@ class UmaPoolTests(unittest.TestCase):
     """Strix-Halo-class: one pool, never spills."""
 
     def test_over_pool_model_is_rejected_not_spilled(self) -> None:
-        row = _row("BigDense-70B-it-GGUF", size=50.0, params_b=70.0)
+        # A 70B Q8 (~65 GB) plus floor KV exceeds the pool: UMA never spills,
+        # so the model is simply rejected.
+        row = _row("BigDense-70B-it-GGUF", size=65.0, params_b=70.0)
         fit = catalog.classify_fit({**row, "_wm": {"params_b": 70.0}}, UMA)
         self.assertIsNone(fit["placement"])
         self.assertFalse(fit["usable"])

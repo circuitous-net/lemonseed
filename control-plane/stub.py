@@ -30,6 +30,7 @@ from zoneinfo import available_timezones
 
 import audit
 import auth
+import calibration
 import catalog
 import chat_ready
 import data_services
@@ -5923,8 +5924,10 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_model_choice_post(self, raw: bytes) -> None:
         """POST /_lemonseed/api/models — record the user's model family choice (admin).
 
-        Body: {"family": "qwen"} | {"family": "auto"}. Persisted on user-data,
-        then the chat worker re-plans and pulls/loads the new model.
+        Body: {"family": "qwen"} | {"family": "auto"} | {"bias": "fast"}. A
+        bias-only body re-plans under the new fast/smart preference without
+        touching the family/model pin. Persisted on user-data, then the chat
+        worker re-plans and pulls/loads the new model.
         """
         if not self._require_admin():
             return
@@ -5935,6 +5938,18 @@ class Handler(BaseHTTPRequestHandler):
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
             self._json(400, {"error": "bad request"})
             return
+
+        # M10: bias-only updates skip family validation entirely.
+        bias = data.get("bias")
+        if isinstance(bias, str) and bias and not data.get("family"):
+            if bias not in ("smart", "fast"):
+                self._json(400, {"error": f"unknown bias: {bias}"})
+                return
+            saved = catalog.update_bias(bias)
+            chat_ready.ensure_chat_worker()
+            self._json(200, {"state": "ok", "choice": saved})
+            return
+
         family = str(data.get("family", "")).strip()
         catalog_ = catalog.load_catalog()
         known = {
@@ -5957,7 +5972,9 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     self._json(400, {"error": f"unknown model: {model_id}"})
                     return
-        saved = catalog.write_model_choice(family, model_id)
+        saved = catalog.write_model_choice(
+            family, model_id, bias=catalog.current_bias()
+        )
         # A new choice invalidates any prior give-up decision for the old model
         # and cancels an in-flight download so the user doesn't wait for a
         # model they no longer want.
@@ -6412,9 +6429,9 @@ class Handler(BaseHTTPRequestHandler):
             report = hardware.collect_hardware()
             hardware.persist_hardware(report)
             chat_state = chat_ready.chat_snapshot()
-            # The picker's third state: which family (if any) actually has its
-            # weights resident in lemond right now — distinct from the choice,
-            # which is recorded long before the engine gets around to loading.
+            # M10 phase 3: fold lemond's usage log into measured t/s (cached;
+            # background thread, never blocks the picker).
+            calibration.ensure_ingest_worker()
             loaded_model = (
                 str(chat_state.get("model_id") or "")
                 if chat_state.get("state") == "ready"
@@ -6423,6 +6440,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(
                 200,
                 {
+                    # M10: active fast/smart bias drives the toggle above the
+                    # cards and re-plans on change.
+                    "bias": catalog.current_bias(),
                     "families": catalog.families_view(
                         report, loaded_model=loaded_model or None
                     ),
