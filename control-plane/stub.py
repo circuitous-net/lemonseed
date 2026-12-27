@@ -4017,6 +4017,14 @@ function makeModelCard(opts) {
     sizeEl.textContent = 'SIZE: ' + Number(opts.sizeGb).toFixed(1) + 'GB';
     left.appendChild(sizeEl);
   }
+  // M10 placement/speed note for this family's best fit (human terms only —
+  // the technical detail lives in the Info-for-nerds disclosure).
+  if (opts.note) {
+    const noteEl = document.createElement('span');
+    noteEl.className = 'model-card-note';
+    noteEl.textContent = opts.note;
+    left.appendChild(noteEl);
+  }
   card.appendChild(left);
 
   const descEl = document.createElement('span');
@@ -4080,6 +4088,43 @@ function createModelPicker(opts) {
   const api = {};
   let pendingFamily = null;
 
+  // Decode speed in human terms: t/s → words/min. Mirrors calibration's
+  // WORDS_PER_TOKEN (0.75) — keep the two in step.
+  function fitNote(fit) {
+    if (!fit || !fit.placement) return '';
+    if (fit.slow) return 'Below this box\u2019s speed floor \u2014 replies will be slow.';
+    if (fit.below_floor) return 'Native context window is smaller than Lemonseed targets.';
+    if (fit.placement === 'spilled') return 'Runs partly from system memory \u2014 slower replies.';
+    if (fit.measured_tps) {
+      return '\u2248' + Math.round(fit.measured_tps * 0.75 * 60) + ' words/min (measured on this box).';
+    }
+    return '';
+  }
+
+  function nerdLines(plan) {
+    const sel = (plan || {}).selection || {};
+    const fit = sel.fit;
+    if (!sel.name || !fit) return null;
+    const shape = fit.moe
+      ? 'MoE \u00b7 ' + fit.total_params_b + 'B total / ' + fit.active_params_b + 'B active'
+      : (fit.total_params_b ? 'Dense \u00b7 ' + fit.total_params_b + 'B' : 'shape unknown');
+    const lines = [
+      'model: ' + sel.name,
+      'weights: ' + fit.weights_gb + ' GB (' + fit.weights_source + ')',
+      'shape: ' + shape,
+      'placement: ' + (fit.placement === 'spilled'
+        ? 'layer-split across GPU + system RAM' : 'fully in fast memory'),
+      'context: ' + (sel.ctx_size || fit.ctx_window_tokens) + ' tokens @ '
+        + fit.kv_k_dtype + '/' + fit.kv_v_dtype + ' KV',
+      'speed: ' + (fit.measured_tps
+        ? fit.measured_tps + ' tok/s (measured)'
+        : (fit.conservative_tps != null
+            ? '\u2265' + fit.conservative_tps + ' tok/s (projected floor)'
+            : 'projection unavailable')),
+    ];
+    return lines;
+  }
+
   function cardsEl() { return document.getElementById(opts.cardsId); }
   function cardFor(familyId) {
     const el = cardsEl();
@@ -4100,6 +4145,28 @@ function createModelPicker(opts) {
     const el = cardsEl();
     if (!el) return;
     el.innerHTML = '';
+    // M10 fast/smart bias control: brain = Smart (default), rabbit = Fast.
+    // Bias-only POST re-plans without touching the family/model pin; non-admin
+    // users see the toggle but a 401 surfaces through onRefused, like picks do.
+    if (data.bias) {
+      const biasRow = document.createElement('div');
+      biasRow.className = 'model-bias';
+      for (const opt of [
+        { id: 'smart', icon: '\uD83E\uDDE0', label: 'Smart' },
+        { id: 'fast', icon: '\uD83D\uDC00', label: 'Fast' },
+      ]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'model-bias-btn'
+          + (data.bias === opt.id ? ' active' : '');
+        btn.dataset.bias = opt.id;
+        btn.textContent = opt.icon + ' ' + opt.label
+          + (opt.id === 'fast' ? ' \u00b7 quickest replies' : ' \u00b7 best quality');
+        btn.addEventListener('click', function () { api.setBias(opt.id); });
+        biasRow.appendChild(btn);
+      }
+      el.appendChild(biasRow);
+    }
     // While any pull is in flight the offer would read as "change course
     // mid-download" — hide it until the engine settles again.
     const downloadBusy =
@@ -4115,6 +4182,7 @@ function createModelPicker(opts) {
         name: name, desc: desc, flag: family.flag,
         score: (family.best_fit || {}).score,
         sizeGb: (family.best_fit || {}).weights_gb,
+        note: fitNote((family.best_fit || {}).fit),
         selected: !!family.selected, loaded: !!family.loaded, fits: !!family.fits,
         update: !downloadBusy ? family.update : null,
         showUpdateName: !!opts.showUpdateName,
@@ -4129,6 +4197,20 @@ function createModelPicker(opts) {
         built.updatePanel.dataset.forFamily = family.id;
         el.appendChild(built.updatePanel);
       }
+    }
+    // Info for nerds: the technical detail behind the served model, one
+    // disclosure at the bottom of the list.
+    const nerd = nerdLines(data.plan);
+    if (nerd) {
+      const box = document.createElement('details');
+      box.className = 'model-nerd';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Info for nerds';
+      const pre = document.createElement('pre');
+      pre.textContent = nerd.join('\n');
+      box.appendChild(summary);
+      box.appendChild(pre);
+      el.appendChild(box);
     }
     applyStates(data.plan, data.download || {});
   }
@@ -4195,8 +4277,25 @@ function createModelPicker(opts) {
     if (opts.onAccepted) opts.onAccepted();
   }
 
+  async function setBias(bias) {
+    let res = null;
+    try {
+      res = await portalFetch('/_lemonseed/api/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bias: bias }),
+      });
+    } catch (_err) {}
+    if (!res || !res.ok) {
+      if (opts.onRefused) await opts.onRefused(res);
+      return;
+    }
+    await load();
+  }
+
   api.load = load;
   api.choose = choose;
+  api.setBias = setBias;
   api.applyStates = applyStates;
   return api;
 }

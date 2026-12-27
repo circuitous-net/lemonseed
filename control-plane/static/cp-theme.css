@@ -311,6 +311,32 @@ input:focus-visible, select:focus-visible {
   margin: var(--sp-1) 0 0;
 }
 .model-legend-term { font-weight: bold; white-space: nowrap; }
+/* M10 fast/smart bias control above the cards. */
+.model-bias {
+  display: flex; gap: var(--sp-1); flex-wrap: wrap;
+  margin: 0 0 var(--sp-1);
+}
+.model-bias-btn {
+  border: 1px solid var(--line-soft); background: transparent; color: inherit;
+  font: inherit; font-size: 0.85rem; padding: var(--sp-0) var(--sp-2);
+  cursor: pointer;
+}
+.model-bias-btn.active {
+  border-color: var(--ink-strong); font-weight: bold;
+  background: var(--bar-odd);
+}
+/* Placement/speed note on a family's card (human terms only). */
+.model-card-note { color: var(--stamp-ok); font-size: 0.78rem; line-height: 1.4; }
+/* Info for nerds: the technical detail behind the served model. */
+.model-nerd {
+  border: 1px solid var(--line-soft); padding: var(--sp-1) var(--sp-2);
+  color: var(--ink-faint); font-size: 0.8rem; margin-top: var(--sp-1);
+}
+.model-nerd summary { cursor: pointer; }
+.model-nerd pre {
+  margin: var(--sp-1) 0 0; white-space: pre-wrap;
+  font-size: 0.78rem; line-height: 1.5;
+}
 @media (max-width: 560px) {
   .model-card { grid-template-columns: 1fr; }
 }
