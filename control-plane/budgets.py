@@ -97,6 +97,16 @@ def estimate_kv_bytes_per_token(model_size_gb: float) -> float:
     return 768.0 * 1024.0
 
 
+def llamacpp_kv_args(k_dtype: str, v_dtype: str) -> str:
+    """llama-server custom args for the tier's KV cache dtypes.
+
+    Flash attention is NOT set here: our pinned builds default `-fa auto` and
+    auto-engage it when a quantized V cache requires it (validated on b13363 /
+    b12973 — see MODEL-SPEED-BIAS, engine-pin checklist).
+    """
+    return f"-ctk {k_dtype} -ctv {v_dtype}"
+
+
 _BW_LOCK = threading.Lock()
 _BW_CACHE: Optional[float] = None
 _BW_COLLECTED = False

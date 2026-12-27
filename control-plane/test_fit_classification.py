@@ -187,6 +187,67 @@ class CpuOnlyTests(unittest.TestCase):
         self.assertEqual(len(offered), 1)
         self.assertTrue(offered[0]["usable"])
 
+class LoadOptionsTests(unittest.TestCase):
+    """catalog.load_options_for + the chat-ready load path (slice 3)."""
+
+    def test_floor_window_and_tier_dtypes_on_load(self) -> None:
+        selection = {"name": "LFM2.5-8B-A1B-GGUF", "size_gb": 4.3, "ctx_size": 16384}
+        options = catalog.load_options_for(selection, {
+            "gpus": [{"vram_gb": 8.0, "integrated": False, "vendor": "nvidia"}],
+            "ram_gb": 32.0,
+        })
+        self.assertGreaterEqual(options["ctx_size"], budgets.CTX_FLOOR_TOKENS)
+        self.assertEqual(options["llamacpp_args"], "-ctk q8_0 -ctv q8_0")
+        self.assertFalse(options["below_floor"])
+
+    def test_family_override_can_raise_but_not_lower(self) -> None:
+        selection = {"name": "LFM2.5-8B-A1B-GGUF", "size_gb": 4.3, "ctx_size": 131072}
+        options = catalog.load_options_for(selection, {"gpus": [], "ram_gb": 32.0})
+        self.assertGreaterEqual(options["ctx_size"], 131072)
+        low = dict(selection, ctx_size=16384)  # old-style family value
+        options_low = catalog.load_options_for(low, {"gpus": [], "ram_gb": 32.0})
+        self.assertEqual(options_low["ctx_size"], budgets.CTX_FLOOR_TOKENS)
+
+    def test_native_below_floor_is_honored_and_flagged(self) -> None:
+        selection = {
+            "name": "Tiny-0.5B-chat-GGUF", "size_gb": 0.5, "ctx_size": 16384,
+            "max_context_tokens": 32768,
+        }
+        options = catalog.load_options_for(selection, {"gpus": [], "ram_gb": 32.0})
+        self.assertTrue(options["below_floor"])
+        self.assertEqual(options["ctx_size"], 32768)
+
+    def test_classification_failure_fails_open(self) -> None:
+        with mock.patch.object(
+            budgets, "compute_budgets", side_effect=RuntimeError("boom")
+        ):
+            options = catalog.load_options_for({"name": "x"}, {"gpus": [], "ram_gb": 32.0})
+        self.assertEqual(options["ctx_size"], budgets.CTX_FLOOR_TOKENS)
+        self.assertEqual(options["llamacpp_args"], "-ctk q8_0 -ctv q8_0")
+
+    def test_client_payload_carries_kv_args(self) -> None:
+        import lemond_client
+
+        payload = lemond_client.build_load_payload(
+            "m", backend="cuda", ctx_size=65536, llamacpp_args="-ctk q8_0 -ctv q4_0"
+        )
+        self.assertEqual(payload["ctx_size"], 65536)
+        self.assertEqual(payload["llamacpp_backend"], "cuda")
+        self.assertEqual(payload["llamacpp_args"], "-ctk q8_0 -ctv q4_0")
+        # Omitted args must not ship a key lemond would treat as empty.
+        bare = lemond_client.build_load_payload("m", ctx_size=16384)
+        self.assertNotIn("llamacpp_args", bare)
+
+    def test_chat_ready_load_options_helper_fails_open(self) -> None:
+        import chat_ready
+
+        with mock.patch.object(
+            catalog, "load_options_for", side_effect=RuntimeError("boom")
+        ):
+            options = chat_ready._load_options({"ctx_size": 16384}, {"gpus": [], "ram_gb": 32.0})
+        self.assertEqual(options["ctx_size"], 16384)
+        self.assertIsNone(options["llamacpp_args"])
+
 
 if __name__ == "__main__":
     unittest.main()

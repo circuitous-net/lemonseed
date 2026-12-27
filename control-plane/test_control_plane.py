@@ -43,6 +43,7 @@ if "APPLIANCE_CP_PORT" not in os.environ:
 
 import audit  # noqa: E402
 import auth  # noqa: E402
+import budgets  # noqa: E402
 import catalog  # noqa: E402
 import chat_ready  # noqa: E402
 import hardware  # noqa: E402
@@ -807,7 +808,8 @@ class ChatReadyTests(unittest.TestCase):
         for patch in self._http_patches:
             patch.start()
 
-    def _fake_load(self, model_id: str, backend: Any = None, ctx_size: Any = None) -> tuple[bool, str]:
+    def _fake_load(self, model_id: str, backend: Any = None, ctx_size: Any = None,
+                   llamacpp_args: Any = None) -> tuple[bool, str]:
         self.http_calls.append(("load", model_id, backend, ctx_size))
         return True, ""
 
@@ -1137,7 +1139,9 @@ class ChatReadyTests(unittest.TestCase):
         loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
         self.assertTrue(loads)
         self.assertEqual(loads[-1][2], "cuda")     # the planner's backend choice
-        self.assertEqual(loads[-1][3], 16384)      # the filter's ctx override
+        # M10 context tiers: every load now carries at least the appliance
+        # floor — a family override below it is raised, never lowered.
+        self.assertGreaterEqual(loads[-1][3], budgets.CTX_FLOOR_TOKENS)
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
@@ -1147,7 +1151,7 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
-    def test_a_model_without_ctx_size_keeps_lemonds_default(
+    def test_a_model_without_ctx_size_gets_the_context_floor(
         self,
         _persist: mock.Mock,
         collect: mock.Mock,
@@ -1158,8 +1162,8 @@ class ChatReadyTests(unittest.TestCase):
         on_disk: mock.Mock,
         _choice: mock.Mock,
     ) -> None:
-        """Entries that do not size a context keep upstream's default load —
-        sizing every model is a measured, per-model decision, not a blanket."""
+        """Entries that do not size a context get the M10 appliance floor —
+        lemond's auto-tune default (4096) can no longer happen."""
         collect.return_value = _cuda_hw()
         model_id = "Gemma-4-E2B-it-GGUF"
         plan.return_value = {
@@ -1181,7 +1185,8 @@ class ChatReadyTests(unittest.TestCase):
         self.assertEqual(result["state"], "ready", result.get("error"))
         loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
         self.assertTrue(loads)
-        self.assertIsNone(loads[-1][3])  # no ctx_size → lemond's default window
+        # No family override → the floor window ships, not lemond's default.
+        self.assertEqual(loads[-1][3], budgets.CTX_FLOOR_TOKENS)
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
@@ -1218,7 +1223,8 @@ class ChatReadyTests(unittest.TestCase):
 
         original_load = self._fake_load
 
-        def _load_probe(model_id: str, backend: Any = None, ctx_size: Any = None):
+        def _load_probe(model_id: str, backend: Any = None, ctx_size: Any = None,
+                        llamacpp_args: Any = None):
             load_phases.append(chat_ready._prepare_phase)
             return original_load(model_id, backend, ctx_size)
 
@@ -1394,7 +1400,8 @@ class ChatReadyTests(unittest.TestCase):
         repaired = {"done": False}
         http_calls: list[tuple] = []
 
-        def _load(model_id: str, backend: Any = None, ctx_size: Any = None):
+        def _load(model_id: str, backend: Any = None, ctx_size: Any = None,
+              llamacpp_args: Any = None):
             http_calls.append(("load", model_id, backend, ctx_size))
             if not repaired["done"]:
                 return False, "truncated snapshot"
@@ -1636,13 +1643,14 @@ class ChatReadyTests(unittest.TestCase):
             "selection": {"id": model_id, "display_name": "Qwen3.6 27B"},
         }
         # lemond load fails (e.g. unknown model architecture); pull succeeds.
-        def _failing_load(model_id: str, backend: Any = None, ctx_size: Any = None):
+        def _failing_load(model_id: str, backend: Any = None, ctx_size: Any = None,
+                          llamacpp_args: Any = None):
             return False, "unknown model architecture: 'eagle3'"
 
         loads = {"n": 0}
         counting_load = mock.patch.object(
             chat_ready, "_lemonade_load",
-            side_effect=lambda m, backend=None, ctx_size=None:
+            side_effect=lambda m, backend=None, ctx_size=None, llamacpp_args=None:
                 (loads.__setitem__("n", loads["n"] + 1), _failing_load(m, backend, ctx_size))[1],
         )
         with counting_load:

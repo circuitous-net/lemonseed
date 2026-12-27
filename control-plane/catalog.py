@@ -1128,3 +1128,52 @@ def usable_candidates(
     slow = [(row, fit) for row, fit in classified if fit["placement"]]
     slow.sort(key=lambda pair: pair[1].get("conservative_tps") or 0.0, reverse=True)
     return [slow[0][1]] if slow else []
+
+
+def load_options_for(
+    selection: dict[str, Any], hardware_report: dict[str, Any]
+) -> dict[str, Any]:
+    """Context size + KV-cache flags for a load request (M10 context tiers).
+
+    The window is the classification's clamped tier window, but never below
+    `CTX_FLOOR_TOKENS`, and a family override may only raise it. A model whose
+    native window sits below the floor gets its native maximum: llama-server
+    cannot serve what the training run never had, and the picker surfaces that
+    model as below-floor rather than silently wasting memory. Classification
+    failures fail open (family ctx + tier dtypes) — a math bug must never block
+    loading.
+    """
+    try:
+        platform_budgets = budgets.compute_budgets(hardware_report)
+        tier = dict(platform_budgets.get("context_tier") or {})
+        k_dtype = str(tier.get("kv_k_dtype") or "q8_0")
+        v_dtype = str(tier.get("kv_v_dtype") or "q8_0")
+        fit = classify_fit(dict(selection, _wm=_match_score(selection, load_scores())),
+                           platform_budgets)
+    except Exception:  # noqa: BLE001 — fail open with conservative defaults
+        return {
+            "ctx_size": budgets.CTX_FLOOR_TOKENS,
+            "llamacpp_args": "-ctk q8_0 -ctv q8_0",
+            "below_floor": False,
+            "placement": None,
+        }
+
+    family_override = selection.get("ctx_size")
+    ctx = max(int(fit["ctx_window_tokens"] or 0), budgets.CTX_FLOOR_TOKENS)
+    if isinstance(family_override, int) and family_override > ctx:
+        ctx = family_override
+    below_floor = bool(
+        fit["placement"]
+        and fit["ctx_window_tokens"]
+        and fit["ctx_window_tokens"] < budgets.CTX_FLOOR_TOKENS
+    )
+    if below_floor and isinstance(fit["ctx_window_tokens"], int):
+        # Native window below the floor on an explicitly chosen model: serve
+        # what it was trained for instead of padding past training.
+        ctx = min(ctx, fit["ctx_window_tokens"])
+    return {
+        "ctx_size": int(ctx),
+        "llamacpp_args": budgets.llamacpp_kv_args(k_dtype, v_dtype),
+        "below_floor": below_floor,
+        "placement": fit.get("placement"),
+    }

@@ -508,14 +508,34 @@ def _was_pull_cancelled() -> bool:
     return _pull_cancelled.is_set()
 
 
-def _lemonade_load(model_id: str, backend: str, ctx_size: Any) -> tuple[bool, str]:
+def _lemonade_load(
+    model_id: str,
+    backend: str,
+    ctx_size: Any,
+    llamacpp_args: Optional[str] = None,
+) -> tuple[bool, str]:
     """POST /v1/load with the planner's backend and any catalog context size."""
     client = _client_or_raise()
     return client.load_model(
         model_id,
         backend=backend,
         ctx_size=int(ctx_size) if isinstance(ctx_size, int) and ctx_size > 0 else None,
+        llamacpp_args=llamacpp_args,
     )
+
+
+def _load_options(selection: dict[str, Any], hardware: dict[str, Any]) -> dict[str, Any]:
+    """M10 context tiers for this selection (floor window + KV dtypes)."""
+    try:
+        return catalog.load_options_for(dict(selection), hardware)
+    except Exception as exc:  # noqa: BLE001 — never block loading on math
+        print(f"chat-ready: load options fallback ({exc})", flush=True)
+        return {
+            "ctx_size": selection.get("ctx_size"),
+            "llamacpp_args": None,
+            "below_floor": False,
+            "placement": None,
+        }
 
 
 def _lemonade_unload(name: str) -> tuple[bool, str]:
@@ -1095,8 +1115,20 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             # deliberately (LFM2.5-1.2B: a native 32k window with tiny KV cost
             # from its hybrid attention) — pass it through so what we chose to
             # ship is what actually serves.
-            ctx_size = selection.get("ctx_size")
-            load_ok, load_detail = _lemonade_load(model_id, load_backend, ctx_size)
+            # M10 context tiers: the offered window (floor, tier-clamped) and
+            # the band's KV cache dtypes ride on every load — never lemond's
+            # auto-tune, which collapses to 4096 when weights exceed VRAM.
+            options = _load_options(selection, hardware)
+            ctx_size = options["ctx_size"]
+            if options.get("below_floor"):
+                print(
+                    f"chat-ready: {model_id} native context is below the "
+                    "appliance floor; serving its trained maximum",
+                    flush=True,
+                )
+            load_ok, load_detail = _lemonade_load(
+                model_id, load_backend, ctx_size, options.get("llamacpp_args")
+            )
             if not load_ok and on_disk:
                 # lemond says the weights are on disk but refused to load them
                 # (truncated or corrupted snapshot). One `pull` re-hashes and
@@ -1129,7 +1161,9 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                         raise RuntimeError(f"model repair download failed: {exc}") from exc
                     raise RuntimeError("pull cancelled (model switched)") from None
                 _prepare_phase = "load"
-                load_ok, load_detail = _lemonade_load(model_id, load_backend, ctx_size)
+                load_ok, load_detail = _lemonade_load(
+                    model_id, load_backend, ctx_size, options.get("llamacpp_args")
+                )
             if not load_ok:
                 failures = _record_load_failure(model_id)
                 if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):

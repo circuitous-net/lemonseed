@@ -37,6 +37,27 @@ from hardware import lemonade_api_key
 # lemond is bound to localhost on the appliance (never a LAN interface).
 LEMOND_BASE_URL = "http://127.0.0.1:13305"
 
+
+def build_load_payload(
+    name: str,
+    *,
+    backend: Optional[str] = None,
+    ctx_size: Optional[int] = None,
+    llamacpp_args: Optional[str] = None,
+) -> dict[str, Any]:
+    """POST body for /v1/load. Module-level so tests can verify the wire
+    format without the SDK (LemondClient only exists when it imports)."""
+    payload: dict[str, Any] = {"model_name": name}
+    if backend:
+        payload["llamacpp_backend"] = backend
+    if ctx_size is not None and int(ctx_size) > 0:
+        payload["ctx_size"] = int(ctx_size)
+    if llamacpp_args:
+        # M10 context tiers: KV cache dtypes (-ctk/-ctv). lemond validates
+        # these against its reserved-flag set; -ct* passes.
+        payload["llamacpp_args"] = str(llamacpp_args)
+    return payload
+
 if LemonadeClient is not None:
 
     class LemondClient(LemonadeClient):
@@ -202,18 +223,20 @@ if LemonadeClient is not None:
             *,
             backend: Optional[str] = None,
             ctx_size: Optional[int] = None,
+            llamacpp_args: Optional[str] = None,
             timeout: int = 600,
         ) -> tuple[bool, str]:
-            """POST /v1/load {model_name, llamacpp_backend, ctx_size}.
+            """POST /v1/load {model_name, llamacpp_backend, ctx_size, llamacpp_args}.
 
             Blocks until the model is resident (lemond downloads first when
             needed). Returns (True, "") or (False, error detail).
             """
-            payload: dict[str, Any] = {"model_name": name}
-            if backend:
-                payload["llamacpp_backend"] = backend
-            if ctx_size is not None and int(ctx_size) > 0:
-                payload["ctx_size"] = int(ctx_size)
+            payload = build_load_payload(
+                name,
+                backend=backend,
+                ctx_size=ctx_size,
+                llamacpp_args=llamacpp_args,
+            )
             ok, body = self._post_json("/v1/load", payload, timeout=timeout)
             return ok, ("" if ok else str(body))
 
