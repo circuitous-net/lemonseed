@@ -3022,6 +3022,7 @@ def page_shell(snap: dict[str, Any], *, view: str = "chat") -> bytes:
 <iframe id="panel-frame" class="{panel_frame_class}" title="Settings" src="{panel_src}"></iframe>
 </div>
 </main>
+<script>{DIALOG_JS}</script>
 <script>{PORTAL_FETCH_JS}</script>
 <script>{ACCOUNT_JS}</script>
 <script>{MODEL_PICKER_JS}</script>
@@ -3972,11 +3973,13 @@ def settings_rail() -> str:
 MODEL_PICKER_SECTION = r"""
 <h2>Large Language Model</h2>
 <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
+<div class="model-dl-head" aria-hidden="true"><span>download</span></div>
 <div id="model-cards" class="model-cards"></div>
 <div class="model-legend">
 <span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
-<span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
+<span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smaller models usually answer faster; smarter ones tend to be larger.</span>
 </div>
+<div id="model-nerd"></div>
 """
 MODEL_PICKER_JS = r"""
 // Card layout (BM-3 feedback): left column = flag + name with SMART and SIZE
@@ -4031,6 +4034,25 @@ function makeModelCard(opts) {
   descEl.className = 'model-card-desc';
   descEl.textContent = opts.desc;
   card.appendChild(descEl);
+
+  // Download-state cells: one per preference, an emoji wide. Empty = this
+  // family has no such variant; faded emoji = available but not downloaded;
+  // full-color emoji = already on disk.
+  const dl = document.createElement('span');
+  dl.className = 'model-card-dl';
+  for (const pref of ['smart', 'fast']) {
+    const cell = document.createElement('span');
+    cell.className = 'model-card-dl-cell';
+    const v = (opts.variants || {})[pref];
+    if (v) {
+      cell.textContent = pref === 'fast' ? '\uD83D\uDC07' : '\uD83E\uDDE0';
+      cell.title = (pref === 'fast' ? 'Fast: ' : 'Smart: ') + v.display_name
+        + (v.downloaded ? ' (downloaded)' : ' (not downloaded)');
+      if (!v.downloaded) cell.classList.add('undownloaded');
+    }
+    dl.appendChild(cell);
+  }
+  card.appendChild(dl);
 
   // Thin progress track, always rendered so card height never shifts; only
   // the downloading family's fill is visible.
@@ -4114,13 +4136,13 @@ function createModelPicker(opts) {
       'shape: ' + shape,
       'placement: ' + (fit.placement === 'spilled'
         ? 'layer-split across GPU + system RAM' : 'fully in fast memory'),
-      'context: ' + (sel.ctx_size || fit.ctx_window_tokens) + ' tokens @ '
-        + fit.kv_k_dtype + '/' + fit.kv_v_dtype + ' KV',
+      'context: ' + (sel.serve_ctx_size || sel.ctx_size || fit.ctx_window_tokens)
+        + ' tokens @ ' + fit.kv_k_dtype + '/' + fit.kv_v_dtype + ' KV',
       'speed: ' + (fit.measured_tps
         ? fit.measured_tps + ' tok/s (measured)'
         : (fit.conservative_tps != null
             ? '\u2265' + fit.conservative_tps + ' tok/s (projected floor)'
-            : 'projection unavailable')),
+            : 'will be shown after your first chat sessions')),
     ];
     return lines;
   }
@@ -4133,11 +4155,14 @@ function createModelPicker(opts) {
     return hit || null;
   }
 
+  let lastData = null;
+
   async function load() {
     try {
       const res = await portalFetch('/_lemonseed/api/models');
       if (!res.ok) return;
-      render(await res.json());
+      lastData = await res.json();
+      render(lastData);
     } catch (_err) {}
   }
 
@@ -4151,9 +4176,13 @@ function createModelPicker(opts) {
     if (data.bias) {
       const biasRow = document.createElement('div');
       biasRow.className = 'model-bias';
+      const biasLede = document.createElement('span');
+      biasLede.className = 'model-bias-lede';
+      biasLede.textContent = 'Some models have variants optimized for intelligence or speed; in these cases, you can select a preference:';
+      biasRow.appendChild(biasLede);
       for (const opt of [
         { id: 'smart', icon: '\uD83E\uDDE0', label: 'Smart' },
-        { id: 'fast', icon: '\uD83D\uDC00', label: 'Fast' },
+        { id: 'fast', icon: '\uD83D\uDC07', label: 'Fast' },
       ]) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -4162,7 +4191,7 @@ function createModelPicker(opts) {
         btn.dataset.bias = opt.id;
         btn.textContent = opt.icon + ' ' + opt.label
           + (opt.id === 'fast' ? ' \u00b7 quickest replies' : ' \u00b7 best quality');
-        btn.addEventListener('click', function () { api.setBias(opt.id); });
+        btn.addEventListener('click', function () { onBiasClick(opt.id); });
         biasRow.appendChild(btn);
       }
       el.appendChild(biasRow);
@@ -4182,6 +4211,7 @@ function createModelPicker(opts) {
         name: name, desc: desc, flag: family.flag,
         score: (family.best_fit || {}).score,
         sizeGb: (family.best_fit || {}).weights_gb,
+        variants: family.variants,
         note: fitNote((family.best_fit || {}).fit),
         selected: !!family.selected, loaded: !!family.loaded, fits: !!family.fits,
         update: !downloadBusy ? family.update : null,
@@ -4199,7 +4229,7 @@ function createModelPicker(opts) {
       }
     }
     // Info for nerds: the technical detail behind the served model, one
-    // disclosure at the bottom of the list.
+    // disclosure at the very bottom of the panel, under the legend.
     const nerd = nerdLines(data.plan);
     if (nerd) {
       const box = document.createElement('details');
@@ -4210,7 +4240,13 @@ function createModelPicker(opts) {
       pre.textContent = nerd.join('\n');
       box.appendChild(summary);
       box.appendChild(pre);
-      el.appendChild(box);
+      const mount = document.getElementById(opts.nerdId || 'model-nerd');
+      if (mount) {
+        mount.innerHTML = '';
+        mount.appendChild(box);
+      } else {
+        el.appendChild(box);
+      }
     }
     applyStates(data.plan, data.download || {});
   }
@@ -4277,13 +4313,15 @@ function createModelPicker(opts) {
     if (opts.onAccepted) opts.onAccepted();
   }
 
-  async function setBias(bias) {
+  async function setBias(bias, modelId) {
+    const body = modelId ? { bias: bias, family: chosenFamily(), model_id: modelId }
+                         : { bias: bias };
     let res = null;
     try {
       res = await portalFetch('/_lemonseed/api/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bias: bias }),
+        body: JSON.stringify(body),
       });
     } catch (_err) {}
     if (!res || !res.ok) {
@@ -4291,6 +4329,38 @@ function createModelPicker(opts) {
       return;
     }
     await load();
+  }
+
+  // The family whose model is currently served, from the last plan we saw.
+  function chosenFamily() {
+    const sel = ((lastData || {}).plan || {}).selection;
+    return sel ? String(sel.family || '') : '';
+  }
+
+  function onBiasClick(bias) {
+    // Server truth first: switching to a variant that is already downloaded
+    // (or where nothing needs to change) just re-plans. Only a target that
+    // would start a NEW download asks — once, right here.
+    const famId = chosenFamily();
+    const fam = ((lastData || {}).families || []).find(function (f) {
+      return f.id === famId;
+    });
+    if (!fam || !fam.selected) { setBias(bias); return; }
+    const target = (fam.variants || {})[bias];
+    const serving = ((lastData.plan || {}).selection || {});
+    if (!target || target.downloaded || target.name === serving.name) {
+      setBias(bias);
+      return;
+    }
+    const gb = Number(target.weights_gb || 0).toFixed(1);
+    dialogConfirm(
+      'Switch to ' + (target.display_name || target.name) + '?',
+      'Your ' + bias + ' preference needs a new download (~' + gb
+        + ' GB). Your current model keeps serving until it finishes.',
+      { confirmLabel: 'Download and switch', cancelLabel: 'Not now' }
+    ).then(function (go) {
+      if (go && fam.id) setBias(bias, target.id);
+    });
   }
 
   api.load = load;

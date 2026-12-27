@@ -514,7 +514,9 @@ class ModelPickerTests(unittest.TestCase):
             plan = catalog.plan_model(hw)
         self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
         self.assertIn("Holding Qwen3.8 27B", plan["reason"])
-        self.assertIn("available as an update", plan["reason"])
+        # M10: the hold note now says what a switch would cost (a download),
+        # pointing at the picker list rather than an "update".
+        self.assertIn("needs a download", plan["reason"])
 
     def test_plan_prefers_resident_over_other_downloaded(self) -> None:
         # Several downloaded weights: serve what lemond is already holding

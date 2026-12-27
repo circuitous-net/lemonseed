@@ -45,6 +45,19 @@ _prepare_lock = threading.Lock()
 _worker: Optional[threading.Thread] = None
 _state_lock = threading.Lock()
 
+# A verified-ready model is NOT re-verified on every UI poll: the chat status
+# endpoint kicks a prepare pass each time, and without this gate every ~2 s
+# produced a full verify completion (a real 1-token LLM turn) forever. While
+# the snapshot says ready we only re-check this often; anything else
+# (choice change, lemond restart, download state) re-kicks immediately.
+_READY_REVERIFY_SECS = 300.0
+_last_ready_pass: float = 0.0
+
+
+def _stamp_ready() -> None:
+    global _last_ready_pass
+    _last_ready_pass = time.monotonic()
+
 # Consecutive load/verify failures for the SAME model before we stop retrying.
 # lemond's backend watchdog restarts a crashing llamacpp process forever; without
 # this cap the CP would re-verify and re-queue the same model in a tight loop.
@@ -350,7 +363,13 @@ def _user_choice_active(hardware: dict[str, Any], model_id: str) -> bool:
     family = str(choice.get("family") or "auto")
     model = choice.get("model_id")
     if isinstance(model, str) and model:
-        return model == model_id
+        # M10: a Smart/Fast switch may legitimately serve a DIFFERENT
+        # variant of the pinned family (both downloaded ⇒ silent auto-switch).
+        # The pin survives as long as the served model belongs to it.
+        try:
+            return catalog.same_family(model, model_id)
+        except Exception:  # noqa: BLE001 — fall back to exact compare
+            return model == model_id
     if family and family != "auto":
         try:
             plan = plan_model(hardware)
@@ -952,6 +971,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                     plan=plan,
                     href=href,
                 )
+                _stamp_ready()
                 write_chat_ready(payload)
                 return payload
             if not ok:
@@ -1120,6 +1140,11 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             # auto-tune, which collapses to 4096 when weights exceed VRAM.
             options = _load_options(selection, hardware)
             ctx_size = options["ctx_size"]
+            # Stamp what this load actually requests into the plan so
+            # Info-for-nerds reports the SERVED window (the tier math), not
+            # the catalog's legacy 16k family default.
+            selection["serve_ctx_size"] = int(ctx_size) if ctx_size else None
+            selection["serve_kv_args"] = options.get("llamacpp_args")
             if options.get("below_floor"):
                 print(
                     f"chat-ready: {model_id} native context is below the "
@@ -1129,6 +1154,10 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             load_ok, load_detail = _lemonade_load(
                 model_id, load_backend, ctx_size, options.get("llamacpp_args")
             )
+            if load_ok:
+                catalog.write_served(
+                    model_id, ctx_size, catalog.current_bias()
+                )
             if not load_ok and on_disk:
                 # lemond says the weights are on disk but refused to load them
                 # (truncated or corrupted snapshot). One `pull` re-hashes and
@@ -1245,6 +1274,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                 plan=plan,
                 href=href,
             )
+            _stamp_ready()
             write_chat_ready(payload)
             return payload
         except Exception as exc:  # noqa: BLE001
@@ -1281,6 +1311,12 @@ def ensure_chat_worker() -> None:
     if not SETUP_COMPLETE_FILE.is_file():
         return
     with _spawn_lock:
+        if (
+            _worker is None
+            and chat_snapshot().get("state") == "ready"
+            and (time.monotonic() - _last_ready_pass) < _READY_REVERIFY_SECS
+        ):
+            return  # verified recently; let the model just serve
         if _worker is not None and _worker.is_alive():
             # A just-cancelled worker is about to exit (its pull was killed);
             # give it a moment to release the prepare lock, then replace it.

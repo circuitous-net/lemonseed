@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -349,7 +350,11 @@ def _collect_hardware_uncached() -> dict[str, Any]:
 def persist_hardware(report: dict[str, Any]) -> None:
     try:
         HARDWARE_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = HARDWARE_CACHE.with_suffix(".tmp")
+        # A unique temp name per call: two threads can legitimately persist
+        # concurrently (the chat worker and an /api/hardware GET), and a
+        # shared .tmp name turns that into rename races — one thread's
+        # replace() wins, the other fails with ENOENT on its vanished tmp.
+        tmp = HARDWARE_CACHE.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         tmp.replace(HARDWARE_CACHE)
     except OSError as exc:

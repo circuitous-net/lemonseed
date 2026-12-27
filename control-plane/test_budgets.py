@@ -154,11 +154,15 @@ class RamBandwidthTests(unittest.TestCase):
         budgets._BW_COLLECTED = False
         budgets._BW_CACHE = None
 
-    def test_absent_binary_returns_none_without_caching(self) -> None:
+    def test_absent_binary_is_attempted_once_per_process(self) -> None:
+        # One probe attempt per control-plane lifetime, success or failure: a
+        # retry loop re-ran a hanging/broken binary on every hardware refresh
+        # while holding the collect lock (BM feedback). A reboot gets a fresh
+        # try; this process does not re-probe.
         with mock.patch.object(budgets.shutil, "which", return_value=None):
             self.assertIsNone(budgets.ram_bandwidth_gbs())
-            self.assertIsNone(budgets.ram_bandwidth_gbs())  # retried, not cached
-            self.assertFalse(budgets._BW_COLLECTED)
+            self.assertIsNone(budgets.ram_bandwidth_gbs())  # cached, no retry
+            self.assertTrue(budgets._BW_COLLECTED)
 
     def test_parses_probe_output(self) -> None:
         with mock.patch.object(budgets.shutil, "which", return_value="/usr/bin/lemonseed-ram-bw"), \

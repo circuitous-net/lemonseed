@@ -162,5 +162,94 @@ class BiasChoiceFileTests(unittest.TestCase):
             catalog.update_bias("balanced")
 
 
+class VariantSwitchTests(unittest.TestCase):
+    """M10 switch rules: silent variant swap when downloaded, hold + offer
+    (picker prompt) when the preferred variant needs a download."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        for attr, name in (
+            ("CHOICE_FILE", "model-choice.json"),
+            ("SERVED_FILE", "served-model.json"),
+        ):
+            p = mock.patch.object(catalog, attr, self.tmp / name)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _serve_under_smart(self) -> None:
+        """Simulate a previous CP load of the Smart pick under Smart."""
+        catalog.write_served("Gemma-4-31B-it-GGUF", 65536, "smart")
+
+    def _plan(self, smart_downloaded: bool, fast_downloaded: bool):
+        # Both variants fully resident (32 GiB VRAM) so fit/usable is driven
+        # by the preference ranking, not by a too-small box.
+        hw = {
+            "gpus": [{"vram_gb": 32.0, "integrated": False, "vendor": "nvidia"}],
+            "ram_gb": 32.0,
+        }
+        entries = [
+            # Dense, higher score → the Smart pick.
+            {"name": "Gemma-4-31B-it-GGUF", "repo": "unsloth/gemma-4",
+             "recipe": "llamacpp", "labels": ["chat"],
+             "size_gb": 18.8, "downloaded": smart_downloaded},
+            # MoE, lower score → the Fast pick (smaller weight reads).
+            {"name": "Gemma-4-26B-A4B-it-GGUF", "repo": "unsloth/gemma-4",
+             "recipe": "llamacpp", "labels": ["chat"],
+             "size_gb": 14.0, "downloaded": fast_downloaded},
+        ]
+        catalog.write_model_choice("gemma")
+        with mock.patch.object(
+            catalog, "discover_models", return_value=entries
+        ), mock.patch.object(catalog, "load_scores", return_value=None):
+            plan = catalog.plan_model(hw)
+        families = catalog.families_view(hw, entries=entries)
+        by_id = {f["id"]: f for f in families}
+        return plan, by_id["gemma"]
+
+    def test_switch_to_downloaded_variant_is_silent(self) -> None:
+        # Both variants on disk and the user changes Smart→Fast: the next
+        # re-plan re-targets the family without any prompt or hold note.
+        self._serve_under_smart()
+        catalog.update_bias("fast")
+        plan, family = self._plan(smart_downloaded=True, fast_downloaded=True)
+        self.assertEqual(plan["selection"]["name"], "Gemma-4-26B-A4B-it-GGUF")
+        variants = family["variants"]
+        self.assertTrue(variants["smart"]["downloaded"])
+        self.assertTrue(variants["fast"]["downloaded"])
+
+    def test_unavailable_variant_holds_the_pin(self) -> None:
+        # The Fast pick is NOT downloaded: switching to Fast keeps serving
+        # the Smart pin (the picker prompts; the server never starts a pull).
+        self._serve_under_smart()
+        catalog.update_bias("fast")
+        plan, family = self._plan(smart_downloaded=True, fast_downloaded=False)
+        self.assertEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
+        self.assertFalse(family["variants"]["fast"]["downloaded"])
+
+    def test_smart_and_fast_picks_are_distinct_variants(self) -> None:
+        _plan, family = self._plan(smart_downloaded=False, fast_downloaded=False)
+        v = family["variants"]
+        self.assertEqual(v["smart"]["name"], "Gemma-4-31B-it-GGUF")
+        self.assertEqual(v["fast"]["name"], "Gemma-4-26B-A4B-it-GGUF")
+
+
+class SameFamilyTests(unittest.TestCase):
+    def test_variant_ids_share_a_family(self) -> None:
+        self.assertTrue(catalog.same_family(
+            "Nemotron-3-Nano-30B-A3B-GGUF", "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF"
+        ))
+        self.assertFalse(catalog.same_family("Qwen3.8-27B-GGUF", "Gemma-4-E2B-it-GGUF"))
+        self.assertTrue(catalog.same_family("X", "X"))
+
+
+class ScoreKeyPrefixTests(unittest.TestCase):
+    def test_vendor_prefixed_name_still_finds_its_score(self) -> None:
+        entry = {"name": "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF"}
+        scores = {"nemotron-3-5-bolt-74b-a9b": {"score": 66.3}}
+        hit = catalog._match_score(entry, scores)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["score"], 66.3)
+
+
 if __name__ == "__main__":
     unittest.main()

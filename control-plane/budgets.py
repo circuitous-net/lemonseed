@@ -264,12 +264,15 @@ def _parse_ram_bw(output: str) -> Optional[float]:
 
 
 def ram_bandwidth_gbs() -> Optional[float]:
-    """Measured achievable system-RAM bandwidth (GB/s), once per boot.
+    """Measured achievable system-RAM bandwidth (GB/s), once per process.
 
-    No bundled tool exposes bus width or channel topology, so we measure:
-    the Nix-built stream-copy probe (`lemonseed-ram-bw`) reads a buffer far
-    larger than LLC. None (probe absent/failed) is never cached — the next
-    call retries, matching the GPU-inventory pattern for first-boot races.
+    The platform is boot-static — memory modules cannot change without a full
+    power-down — so ONE measurement attempt is all we ever spend: success is
+    cached for the lifetime of the control plane, and a failed/absent probe is
+    remembered too (a retry loop would re-run a hanging or broken binary on
+    every hardware refresh while holding the collect lock, stalling every
+    request behind it). The first call happens during startup's first
+    hardware collection; the probe itself takes well under a second.
     """
     global _BW_CACHE, _BW_COLLECTED
     with _BW_LOCK:
@@ -280,7 +283,7 @@ def ram_bandwidth_gbs() -> Optional[float]:
         if binary:
             try:
                 out = subprocess.check_output(
-                    [binary], text=True, stderr=subprocess.DEVNULL, timeout=30
+                    [binary], text=True, stderr=subprocess.DEVNULL, timeout=10
                 )
                 value = _parse_ram_bw(out)
             except (
@@ -291,7 +294,9 @@ def ram_bandwidth_gbs() -> Optional[float]:
                 value = None
         if value is not None:
             _BW_CACHE = value
-            _BW_COLLECTED = True
+        # Absent or failed: remember the attempt anyway. A later boot gets a
+        # fresh try; this process does not re-probe.
+        _BW_COLLECTED = True
         return value
 
 

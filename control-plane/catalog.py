@@ -34,6 +34,11 @@ SCORES_PATH = Path(__file__).resolve().parent / "catalog" / "whatmodel-scores.js
 # absent = "automatic" (the planner picks the default family).
 CHOICE_FILE = Path("/var/lib/lemonseed/model-choice.json")
 
+# What the control plane last loaded, and at what context: {model_id, ctx}.
+# A mismatch with the current plan target means the resident model predates
+# the M10 window policy (or hardware changed) — one silent reload trues it up.
+SERVED_FILE = Path("/var/lib/lemonseed/served-model.json")
+
 # Discovery TTL: how long one /api/v1/models listing serves repeated reads.
 # The picker and prepare passes both read; lemond answers in single-digit
 # milliseconds locally, but a portal page load can fire several calls.
@@ -142,6 +147,36 @@ def _normalize_entry(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def same_family(model_id_a: str, model_id_b: str) -> bool:
+    """True when two lemond model ids resolve to the same catalog family.
+
+    Used by the M10 switch rule: a Smart/Fast variant swap serves a different
+    id while staying inside the user's pinned family. Membership is the
+    family's match regex over the raw model name — the same rule discovery
+    uses to route offerings. An id no family matches compares equal only to
+    itself.
+    """
+    if model_id_a == model_id_b:
+        return True
+
+    def _family_of(model_id: str) -> Optional[str]:
+        for family in load_catalog().get("families") or []:
+            if not isinstance(family, dict):
+                continue
+            pattern = str((family.get("match") or {}).get("regex") or "").strip()
+            if not pattern:
+                continue
+            try:
+                if re.search(pattern, model_id, re.IGNORECASE):
+                    return str(family.get("id") or "")
+            except re.error:
+                continue
+        return None
+
+    fa, fb = _family_of(model_id_a), _family_of(model_id_b)
+    return fa is not None and fa == fb
+
+
 def _pretty_name(name: str) -> str:
     """A human label from a catalog id: ``Gemma-4-E2B-it-GGUF`` → ``Gemma 4 E2B``."""
     tokens = [t for t in name.replace("_", "-").split("-") if t]
@@ -206,11 +241,28 @@ def normalize_model_key(name: str) -> str:
     return "-".join(t for t in tokens if t not in drop)
 
 
+# Maker tokens vendors prepend to their own model names (Lemonade renamed
+# Nemotron builds to "NVIDIA-Nemotron-…"); score lookup retries without them.
+_VENDOR_KEY_TOKENS = {"nvidia", "google", "meta", "microsoft", "mistralai", "qwen"}
+
+
 def _match_score(entry: dict[str, Any], scores: Optional[dict[str, dict]]) -> Optional[dict]:
     """The whatmodel row for a discovered model, or None (unscored)."""
     if not scores:
         return None
-    return scores.get(normalize_model_key(entry["name"]))
+    key = normalize_model_key(entry["name"])
+    hit = scores.get(key)
+    if hit is not None:
+        return hit
+    # Lemonade renamed vendor-prefixed builds ("Nemotron-3-Nano…" →
+    # "NVIDIA-Nemotron-3.5…") while whatmodel keeps its own unprefixed ids.
+    # Retry without a leading maker token before giving up on the score —
+    # still exact-match, just tolerant of the prefix the vendor added.
+    if "_" in key or "-" in key:
+        head, _, rest = key.partition("-")
+        if head in _VENDOR_KEY_TOKENS and rest:
+            return scores.get(rest)
+    return None
 
 
 # ------------------------------------------------------------- family filters
@@ -405,6 +457,56 @@ def read_model_choice() -> dict[str, Any]:
     return {"family": "auto", "model_id": None}
 
 
+def read_served() -> dict[str, Any]:
+    """The last load the control plane issued: {"model_id": str, "ctx": int}."""
+    try:
+        data = json.loads(SERVED_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def switch_intent(choice: dict[str, Any]) -> bool:
+    """True when the user changed Smart/Fast since the last CP load.
+
+    The served-state record stores the bias the resident model was loaded
+    under; a mismatch with the current preference is the one signal that a
+    variant swap should happen without further prompting (and only when the
+    target variant is already downloaded — see resolve_plan_choice).
+    """
+    served = read_served()
+    return (
+        bool(served.get("bias"))
+        and served.get("model_id")
+        and served.get("bias") != current_bias(choice)
+    )
+
+
+def write_served(
+    model_id: str, ctx_size: Optional[int], bias: Optional[str] = None
+) -> None:
+    payload = {
+        "model_id": model_id,
+        "ctx": int(ctx_size) if isinstance(ctx_size, int) and ctx_size > 0 else None,
+        # The preference the CP served under. A later read whose bias differs
+        # means the user changed Smart/Fast since this load — that (and only
+        # that) authorizes a silent variant switch; background re-plans must
+        # never move a user on their own.
+        "bias": bias if bias in ("smart", "fast") else None,
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    try:
+        SERVED_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SERVED_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        os.chmod(tmp, 0o640)
+        tmp.replace(SERVED_FILE)
+    except OSError as exc:
+        print(f"served-model persist: {exc}", flush=True)
+
+
 def choice_exists() -> bool:
     """True once the user has made an explicit model choice (M6.5).
 
@@ -422,6 +524,11 @@ def choice_exists() -> bool:
 def write_model_choice(
     family: str, model_id: Optional[str] = None, bias: Optional[str] = None
 ) -> dict[str, Any]:
+    if bias not in ("smart", "fast"):
+        # A pin that doesn't name a preference (update-offer flow, picker
+        # card click) must PRESERVE the user's Smart/Fast choice — resetting
+        # it here silently reverted people to smart.
+        bias = current_bias()
     payload = {
         "family": family,
         "model_id": model_id,
@@ -601,11 +708,27 @@ def families_view(
             entries if entries is not None else discover_models() or [],
             platform_budgets=platform_budgets,
         )
-        best = models[0] if models else None
+        # Bias-aware card facts: the SMART:/SIZE: tags and the note describe
+        # the variant this preference would serve, so a Fast/Smart switch
+        # visibly re-targets the family even before anything reloads. When
+        # nothing fits this box the ranked list is empty — fall back to the
+        # first listed offering so the card still shows what the family is.
+        ranked = bias_rank(models, current_bias(choice))
+        best = (auto_pick(ranked) if ranked else None) or (models[0] if models else None)
         loaded = bool(loaded_model) and any(
             m.get("name") == loaded_model or m.get("raw_id") == loaded_model
             for m in models
         )
+        # The two download-state cells (Smart column / Fast column): each is
+        # the family's top pick under that preference, with its downloaded
+        # flag so the client can render available-vs-downloaded without math.
+        variants = {
+            pref: _variant_payload(pick)
+            for pref, pick in (
+                ("smart", _variant_pick(models, "smart")),
+                ("fast", _variant_pick(models, "fast")),
+            )
+        }
         # Baseline for an update offer: the explicit pinned choice, falling
         # back to the resident weights (plain-picker users don't pin — without
         # this their model would swap silently at the next re-plan).
@@ -622,6 +745,7 @@ def families_view(
                 **family,
                 "models": models,
                 "best_fit": best,
+                "variants": variants,
                 "fits": best is not None,
                 # Discovery offline: the picker must not read as "this family
                 # cannot fit" — that phrasing sends users to re-pick. Say why.
@@ -634,6 +758,42 @@ def families_view(
             }
         )
     return out
+
+
+def _match_by_id(
+    models: list[dict[str, Any]], model_id: Any
+) -> Optional[dict[str, Any]]:
+    if not isinstance(model_id, str) or not model_id:
+        return None
+    for model in models:
+        if model["name"] == model_id or model.get("raw_id") == model_id:
+            return model
+    return None
+
+
+def _variant_pick(
+    models: list[dict[str, Any]], pref: str
+) -> Optional[dict[str, Any]]:
+    """The family's top usable pick under a preference (Smart / Fast).
+
+    Drawn from candidates that clear the fit gates — an unavailable variant
+    renders as an empty cell, not as a broken offer.
+    """
+    ranked = bias_rank(models, pref)
+    return auto_pick(ranked) if ranked else None
+
+
+def _variant_payload(pick: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if not pick:
+        return None
+    return {
+        "id": pick.get("id"),
+        "name": pick.get("name"),
+        "display_name": pick.get("display_name"),
+        "weights_gb": pick.get("weights_gb"),
+        "score": pick.get("score"),
+        "downloaded": bool(pick.get("downloaded")),
+    }
 
 
 def _sticky_pick(
@@ -684,10 +844,26 @@ def resolve_plan_choice(
         except Exception as exc:  # noqa: BLE001 — consent rule stands on rank alone
             print(f"catalog: fit attach failed in plan ({exc})", flush=True)
         ranked = bias_rank(matches, current_bias(choice))
-        if isinstance(model_id, str) and model_id:
-            for model in matches:
-                if model["name"] == model_id or model["raw_id"] == model_id:
-                    return family, model, ""
+        pinned = _match_by_id(matches, model_id)
+        if pinned is not None:
+            # M10 switch rule: the preference may re-target a pinned family
+            # WITHOUT a prompt when the variant it wants is already on disk
+            # (both variants downloaded ⇒ switching is free; nothing starts a
+            # download behind the user's back). A target that needs a download
+            # keeps serving the pin — the picker offers that switch instead.
+            best = auto_pick(ranked)
+            if (
+                switch_intent(choice)
+                and best is not None
+                and best is not pinned
+                and best.get("fit", {}).get("usable")
+                and best.get("downloaded")
+            ):
+                return family, best, (
+                    f" Switched to {_pretty_name(str(best['name']))} "
+                    "to match your Smart/Fast preference."
+                )
+            return family, pinned, ""
         # No usable pin: hold what the user already has rather than adopting
         # whatever a catalog update just made "best" (consent rule above).
         # Sticky holds only among candidates that clear both gates — holding a
@@ -697,14 +873,44 @@ def resolve_plan_choice(
         )
         if sticky is not None and sticky.get("fit", {}).get("placement"):
             best = auto_pick(ranked)
+            # Preference changed since the last serve AND the new pick is
+            # already on disk: switch silently. A download-needing target
+            # keeps serving — the picker asks first.
+            if (
+                switch_intent(choice)
+                and best is not None
+                and best is not sticky
+                and best.get("fit", {}).get("usable")
+                and best.get("downloaded")
+            ):
+                return family, best, (
+                    f" Switched to {_pretty_name(str(best['name']))} "
+                    "to match your Smart/Fast preference."
+                )
             note = (
                 f" Holding {_pretty_name(str(sticky['name']))} — you already "
-                f"have it; {_pretty_name(str(best['name']))} is available as an "
-                f"update in the model picker."
+                f"have it; switching to {_pretty_name(str(best['name']))} needs "
+                "a download. Pick it in the model list when you want it."
                 if sticky is not best
                 else ""
             )
             return family, sticky, note
+        # Preference changed since the last serve and the bias-best needs a
+        # download while nothing usable is resident: keep serving whatever we
+        # served before (if still offered) — the picker asks before any pull.
+        best = auto_pick(ranked)
+        if (
+            switch_intent(choice)
+            and best is not None
+            and not best.get("downloaded")
+        ):
+            prev = _match_by_id(matches, read_served().get("model_id"))
+            if prev is not None:
+                return family, prev, (
+                    f" Holding {_pretty_name(str(prev['name']))} — switching "
+                    f"to {_pretty_name(str(best['name']))} needs a download. "
+                    "Pick it in the model list when you want it."
+                )
         # Chosen family has nothing that fits — return the family id with no
         # explicit model so plan_model can report the fallback in `reason`.
         return family, None, ""

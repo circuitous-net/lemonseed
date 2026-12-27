@@ -6,7 +6,6 @@ therefore prefer LEMONADE_ADMIN_API_KEY from lemond.env and fall back to the
 plain key on older images.
 """
 
-import os
 import shutil
 import tempfile
 import unittest
