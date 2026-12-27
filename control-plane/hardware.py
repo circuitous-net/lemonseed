@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.request import Request, urlopen
 
+import budgets
+
 LEMOND_ENV_FILE = Path("/var/lib/lemonseed/lemonade/lemond.env")
 HARDWARE_CACHE = Path("/run/appliance/hardware.json")
 MODELS_DIR = Path("/var/lib/lemonseed/models")
@@ -316,6 +318,12 @@ def _collect_hardware_uncached() -> dict[str, Any]:
         "ram_gb": _mem_total_gb(),
         "gpus": gpus,
         "models_storage": _disk_free(MODELS_DIR),
+        # M10 fit/speed inputs (MODEL-SPEED-BIAS): measured RAM bandwidth and
+        # DIMM facts ride in the persisted report so /run/appliance/
+        # hardware.json is the one place downstream math reads. Both are
+        # boot-cached inside budgets.py — cheap to call every refresh.
+        "memory_bandwidth_gbs": budgets.ram_bandwidth_gbs(),
+        "memory_modules": budgets.memory_modules(),
         "lemond": lemond,
     }
 
