@@ -1310,13 +1310,16 @@ def ensure_chat_worker() -> None:
     global _worker
     if not SETUP_COMPLETE_FILE.is_file():
         return
+    # Backoff gate reads OUTSIDE _spawn_lock: chat_snapshot() may re-enter
+    # ensure_chat_worker (stale-ready reconciliation), which would deadlock
+    # on this same lock. Benign race — the worst case is one extra spawn.
+    if (
+        _worker is None
+        and chat_snapshot().get("state") == "ready"
+        and (time.monotonic() - _last_ready_pass) < _READY_REVERIFY_SECS
+    ):
+        return  # verified recently; let the model just serve
     with _spawn_lock:
-        if (
-            _worker is None
-            and chat_snapshot().get("state") == "ready"
-            and (time.monotonic() - _last_ready_pass) < _READY_REVERIFY_SECS
-        ):
-            return  # verified recently; let the model just serve
         if _worker is not None and _worker.is_alive():
             # A just-cancelled worker is about to exit (its pull was killed);
             # give it a moment to release the prepare lock, then replace it.
