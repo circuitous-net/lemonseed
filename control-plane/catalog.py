@@ -24,8 +24,8 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from hardware import max_gpu_vram_gb
 import budgets
+from hardware import max_gpu_vram_gb
 
 DEFAULT_OFFERING = Path(__file__).resolve().parent / "catalog" / "models.json"
 SCORES_PATH = Path(__file__).resolve().parent / "catalog" / "whatmodel-scores.json"
@@ -1051,9 +1051,11 @@ def classify_fit(row: dict[str, Any], platform_budgets: dict[str, Any]) -> dict[
     ram_bw = platform_budgets.get("ram_bw_gbs")
     reads_per_token_gb = weights_gb * active_ratio
     conservative_tps: Optional[float] = None
-    if ram_bw and placement in ("spilled",) or (platform == "cpu_only" and placement):
-        if ram_bw and reads_per_token_gb > 0:
-            conservative_tps = round(ram_bw / reads_per_token_gb, 2)
+    needs_speed_gate = placement == "spilled" or (
+        platform == "cpu_only" and placement is not None
+    )
+    if needs_speed_gate and ram_bw and reads_per_token_gb > 0:
+        conservative_tps = round(ram_bw / reads_per_token_gb, 2)
     meets_speed_floor = (
         placement == "resident"
         if platform != "cpu_only"
