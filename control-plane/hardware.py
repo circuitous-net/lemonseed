@@ -47,6 +47,24 @@ def lemonade_api_key() -> str:
     return ""
 
 
+def lemonade_admin_api_key() -> str:
+    """The lemond ADMIN key, falling back to the regular one.
+
+    lemond gates mutating endpoints — /v1/load with explicit backend
+    arguments (the M10 context tiers always send -ctk/-ctv) among them — on
+    admin authorization. Images provision both keys in lemond.env; older
+    ones only carry the plain key, which keeps working for everything the
+    control plane did before M10.
+    """
+    raw = _read_text(LEMOND_ENV_FILE)
+    if not raw:
+        return ""
+    for line in raw.splitlines():
+        if line.startswith("LEMONADE_ADMIN_API_KEY="):
+            return line.removeprefix("LEMONADE_ADMIN_API_KEY=")
+    return lemonade_api_key()
+
+
 def _lemond_get(path: str, timeout: float = 3.0) -> Optional[dict[str, Any]]:
     key = lemonade_api_key()
     if not key:

@@ -143,10 +143,12 @@ in
   users.users.root.hashedPassword = lib.mkForce ""; # empty password in qemu only
   # console.nix (M8 P7) also force-sets root's hashedPasswordFile; a missing
   # file there degrades to a LOCKED account, which makes sshd reject even
-  # pubkey auth ("PAM: Authentication failure"). Point it at an EMPTY hash —
-  # same effect as the empty hashedPassword above.
-  users.users.root.hashedPasswordFile =
-    lib.mkForce (toString (pkgs.writeText "qemu-root-empty-password-hash" ""));
+  # pubkey auth ("PAM: Authentication failure"). Point it at a real crypt
+  # hash of the empty password — an EMPTY file would still normalize to "!"
+  # (locked) in the shadow entry and reproduce the same rejection.
+  users.users.root.hashedPasswordFile = lib.mkForce (toString (pkgs.writeText
+    "qemu-root-empty-password-hash"
+    "$6$nUrW1w4x2dP7U8nh$rv9bkZ4M7bO6fDN0J2VaVC4dKxrnF7dswfQSt3zq7vzUFgpW5YHG3HXdGVadVdV.TPfrPeQpJtG0kKJj/mOX2/"));
 
   # M9 P4: the smoke needs to inject faults into the guest (stop a data
   # service and watch the CP's live health flip) — there is no product API

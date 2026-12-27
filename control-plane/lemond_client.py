@@ -32,7 +32,7 @@ try:  # The SDK ships in the appliance image; unit tests run without it.
 except Exception:  # noqa: BLE001
     LemonadeClient = None  # type: ignore[assignment, misc]
 
-from hardware import lemonade_api_key
+from hardware import lemonade_admin_api_key
 
 # lemond is bound to localhost on the appliance (never a LAN interface).
 LEMOND_BASE_URL = "http://127.0.0.1:13305"
@@ -249,9 +249,17 @@ if LemonadeClient is not None:
 def get_client() -> Optional["LemonadeClient"]:
     """Construct a LemondClient wired to the appliance's lemond instance.
 
+    Authenticates with the ADMIN key when one is provisioned: mutating
+    endpoints (notably /v1/load with explicit backend arguments, which the M10
+    context-tier strategy always sends) are gated on admin authorization, and
+    the regular key is rejected there. The plain key remains the fallback so
+    pre-M8 images without an admin key keep working.
+
     Returns None when the SDK is unavailable (e.g. in the unit-test
     environment); callers then use the pure-filesystem path.
     """
     if LemonadeClient is None:
         return None
-    return LemondClient(base_url=LEMOND_BASE_URL, api_key=lemonade_api_key())
+    return LemondClient(
+        base_url=LEMOND_BASE_URL, api_key=lemonade_admin_api_key()
+    )
