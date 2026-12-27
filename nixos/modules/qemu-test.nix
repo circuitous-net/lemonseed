@@ -141,6 +141,12 @@ in
   # Allow serial login for interactive debugging in QEMU.
   services.getty.autologinUser = "root";
   users.users.root.hashedPassword = lib.mkForce ""; # empty password in qemu only
+  # console.nix (M8 P7) also force-sets root's hashedPasswordFile; a missing
+  # file there degrades to a LOCKED account, which makes sshd reject even
+  # pubkey auth ("PAM: Authentication failure"). Point it at an EMPTY hash —
+  # same effect as the empty hashedPassword above.
+  users.users.root.hashedPasswordFile =
+    lib.mkForce (toString (pkgs.writeText "qemu-root-empty-password-hash" ""));
 
   # M9 P4: the smoke needs to inject faults into the guest (stop a data
   # service and watch the CP's live health flip) — there is no product API
