@@ -28,24 +28,6 @@ def _budgets():
         })
 
 
-class BiasRankTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.b = _budgets()
-
-    def _rows(self):
-        entries = [
-            # Top score, dense, spills slowly — must lose the auto-pick.
-            {"name": "Qwen3.8-27B-it-GGUF", "size_gb": 18.8},
-            # Spilled MoE that clears the floor.
-            {"name": "Gemma-4-26B-A4B-it-GGUF", "size_gb": 14.0},
-            # Resident tiny model, lowest score.
-            {"name": "Tiny-0.5B-chat-GGUF", "size_gb": 0.5},
-        ]
-        rows = [dict(e) for e in entries]
-        catalog.attach_fits(rows, self.b)
-        return rows
-
-
 class WpmTests(unittest.TestCase):
     def test_floor_tps_reads_faster_than_aloud(self) -> None:
         # 10 t/s floor ≈ 450 wpm — human reading pace, per the design table.
