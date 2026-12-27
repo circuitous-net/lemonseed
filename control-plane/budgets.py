@@ -56,6 +56,47 @@ CONTEXT_TIERS: tuple[tuple[float, str, str, int], ...] = (
     (float("inf"), "q8_0", "q8_0", 262144),
 )
 
+# Decode-speed floor for spilled candidates (MODEL-SPEED-BIAS review round 2):
+# a spilled pick must beat this *conservative* lower bound to be auto-offered.
+MIN_USABLE_TPS = 10.0
+
+# KV cache dtype element sizes vs F16, per GGUF block format: q8_0 stores 32
+# values + an fp16 scale (34/32 bytes/elem); q4_0 packs 32 nibbles + fp16 scale
+# (18/32). The cache cost model divides the larger of K/V element bytes by
+# F16's two — same rule lemond uses (auto_context_llamacpp_kv_bytes_ratio).
+KV_DTYPE_ELEMENT_BYTES = {"f16": 2.0, "q8_0": 34.0 / 32.0, "q4_0": 18.0 / 32.0}
+
+
+def kv_dtype_ratio(k_dtype: str, v_dtype: str) -> float:
+    """KV cache cost relative to F16 for a (K, V) dtype pair."""
+    element = max(KV_DTYPE_ELEMENT_BYTES.get(k_dtype, 2.0),
+                  KV_DTYPE_ELEMENT_BYTES.get(v_dtype, 2.0))
+    return element / 2.0
+
+
+def estimate_kv_bytes_per_token(model_size_gb: float) -> float:
+    """F16 KV bytes/token from the on-disk weights size — lemond's own
+    model-size heuristic (estimate_kv_bytes_per_token_from_model_size,
+    src/cpp/include/lemon/auto_tune.h), mirrored so CP math and engine math
+    agree when GGUF metadata is unavailable. 16 KV heads assumed uniformly;
+    this is a conservative upper bound for GQA models.
+    """
+    size = max(float(model_size_gb or 0.0), 0.0)
+    if size < 1.0:
+        return 128.0 * 1024.0
+    elif size < 3.0:
+        return 224.0 * 1024.0
+    elif size < 8.0:
+        return 256.0 * 1024.0
+    elif size < 16.0:
+        return 320.0 * 1024.0
+    elif size < 32.0:
+        return 512.0 * 1024.0
+    elif size < 64.0:
+        return 640.0 * 1024.0
+    return 768.0 * 1024.0
+
+
 _BW_LOCK = threading.Lock()
 _BW_CACHE: Optional[float] = None
 _BW_COLLECTED = False
@@ -166,6 +207,7 @@ def compute_budgets(report: dict[str, Any]) -> dict[str, Any]:
             "vram_headroom_uma_gb": VRAM_HEADROOM_UMA_GB,
             "lemonseed_reserve_gb": LEMONSEED_RESERVE_GB,
             "ctx_floor_tokens": CTX_FLOOR_TOKENS,
+            "min_usable_tps": MIN_USABLE_TPS,
         },
     }
     if platform == "discrete":

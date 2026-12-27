@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from hardware import max_gpu_vram_gb
+import budgets
 
 DEFAULT_OFFERING = Path(__file__).resolve().parent / "catalog" / "models.json"
 SCORES_PATH = Path(__file__).resolve().parent / "catalog" / "whatmodel-scores.json"
@@ -912,3 +913,216 @@ def plan_model(
         "catalog_version": cat.get("version"),
         "max_vram_gb": vram,
     }
+
+
+# ------------------------------------------------- M10 fit/speed classification
+#
+# Pure functions over a picker row (as shaped by _family_models) plus the
+# platform budgets (budgets.compute_budgets). Design record:
+# documentation/roadmap/M10/2026-12-24.MODEL-SPEED-BIAS.md. Nothing here calls
+# out to lemond or the filesystem — classification is testable against plain
+# fixtures.
+
+_ACTIVE_TOKEN_RE = re.compile(
+    r"(\d+(?:\.\d+)?)B-A(\d+(?:\.\d+)?)B", re.IGNORECASE
+)
+
+# Fallback bytes-per-parameter for a checkpoint quant suffix, used only when
+# lemond's listing omits a size (user-registered models). Rough by design —
+# an estimated weight never clears a gate alone.
+_QUANT_BYTES_PER_PARAM = (
+    ("iq4", 0.5), ("q4", 0.5), ("iq3", 0.4), ("q3", 0.4),
+    ("q2", 0.32), ("q5", 0.6), ("q6", 0.72), ("q8", 1.0), ("f16", 2.0),
+)
+
+
+def _quant_bytes_per_param(checkpoint: str) -> float:
+    suffix = str(checkpoint or "").rsplit(":", 1)[-1].lower()
+    for token, bpp in _QUANT_BYTES_PER_PARAM:
+        if token in suffix:
+            return bpp
+    return 0.6
+
+
+def model_profile(entry: dict[str, Any], wm: Optional[dict]) -> dict[str, Any]:
+    """Total/active params and MoE-ness, derived — never hand-listed.
+
+    Total params prefer the whatmodel row (release-time snapshot); active
+    params come from the name's ``A..B`` token. A name without one is dense.
+    Names that match no score row are flagged ``unknown``: classification then
+    treats them as dense-equivalent (never spill-eligible) until lemond exposes
+    a queryable attribute (D41).
+    """
+    m = _ACTIVE_TOKEN_RE.search(str(entry.get("name") or ""))
+    total_b = float(wm["params_b"]) if wm and wm.get("params_b") else None
+    active_b: Optional[float] = None
+    moe = False
+    source = "unknown"
+    if m:
+        try:
+            if total_b is None:
+                total_b = float(m.group(1))
+            active_b = float(m.group(2))
+            moe = True
+            source = "name-token" + ("+score-row" if wm else "")
+        except ValueError:  # pragma: no cover — regex guarantees floats
+            pass
+    elif wm and wm.get("params_b"):
+        source = "score-row"
+    return {
+        "total_params_b": total_b,
+        "active_params_b": active_b,
+        "moe": moe,
+        "source": source,
+        # Unknown shape ⇒ dense-conservative: not spill-eligible.
+        "active_unknown": total_b is None or (moe and active_b is None),
+    }
+
+
+def _weights_gb(row: dict[str, Any], profile: dict[str, Any]) -> tuple[float, str]:
+    """Authoritative = lemond listing size; estimate only as a fallback.
+
+    An estimated weight is flagged and must never clear a fit/floor gate by
+    itself (the caller enforces this via ``weights_source``).
+    """
+    size = row.get("size_gb")
+    if isinstance(size, (int, float)) and float(size) > 0:
+        return float(size), "lemond-listing"
+    total_b = profile.get("total_params_b") or 0.0
+    bpp = _quant_bytes_per_param(str(row.get("checkpoint") or ""))
+    return round(total_b * bpp, 2), "estimated"
+
+
+def classify_fit(row: dict[str, Any], platform_budgets: dict[str, Any]) -> dict[str, Any]:
+    """Fit/speed/context classification for one candidate model.
+
+    Returns placement ('resident' | 'spilled'), whether the model fits its
+    platform budget at the floor context, whether it meets the conservative
+    decode-speed floor when placed outside VRAM, and the offered context
+    window (tier target clamped by native max and what the spare budget can
+    hold, rounded down to a FlashAttention tile).
+    """
+    platform = str(platform_budgets.get("platform") or "cpu_only")
+    tier = dict(platform_budgets.get("context_tier") or {})
+    wm = row.get("_wm")
+    profile = model_profile(row, wm)
+    weights_gb, weights_source = _weights_gb(row, profile)
+
+    active_ratio = 1.0
+    if profile["moe"] and profile["total_params_b"]:
+        active_ratio = (profile["active_params_b"] or profile["total_params_b"]) / profile[
+            "total_params_b"
+        ]
+
+    tier_target = int(tier.get("target_ctx_tokens") or budgets.CTX_FLOOR_TOKENS)
+    k_dtype = str(tier.get("kv_k_dtype") or "q8_0")
+    v_dtype = str(tier.get("kv_v_dtype") or "q8_0")
+    kv_bpt = budgets.estimate_kv_bytes_per_token(weights_gb) * budgets.kv_dtype_ratio(
+        k_dtype, v_dtype
+    )
+    floor_kv_gib = kv_bpt * budgets.CTX_FLOOR_TOKENS / 1024 ** 3
+
+    ram_budget = platform_budgets.get("spill_budget_gb")
+    if platform == "discrete":
+        capacity = float(platform_budgets.get("usable_vram_gb") or 0.0)
+        combined = capacity + (float(ram_budget) if ram_budget else 0.0)
+    elif platform == "uma":
+        # Never spills: the combined number is exactly the pool.
+        capacity = float(platform_budgets.get("pool_budget_gb") or 0.0)
+        combined = capacity
+    else:
+        capacity = 0.0
+        combined = float(ram_budget) if ram_budget else 0.0
+
+    fits = weights_gb + floor_kv_gib <= capacity + 1e-9
+    if platform == "discrete":
+        spilled_ok = (not fits) and weights_gb + floor_kv_gib <= combined + 1e-9
+    elif platform == "cpu_only":
+        # CPU-only *is* the spill target; fitting RAM is the whole game.
+        spilled_ok = not fits and weights_gb + floor_kv_gib <= combined + 1e-9
+    else:
+        spilled_ok = False  # UMA never spills
+
+    placement = "resident" if fits else ("spilled" if spilled_ok else None)
+
+    # Conservative decode lower bound for anything living in system RAM. A
+    # model whose shape is unknown is treated dense (not spill-eligible), and
+    # an estimated weight never clears a gate by itself.
+    ram_bw = platform_budgets.get("ram_bw_gbs")
+    reads_per_token_gb = weights_gb * active_ratio
+    conservative_tps: Optional[float] = None
+    if ram_bw and placement in ("spilled",) or (platform == "cpu_only" and placement):
+        if ram_bw and reads_per_token_gb > 0:
+            conservative_tps = round(ram_bw / reads_per_token_gb, 2)
+    meets_speed_floor = (
+        placement == "resident"
+        if platform != "cpu_only"
+        else True  # decided by the speed gate below for CPU-only
+    )
+    if (platform == "discrete" and placement == "spilled") or platform == "cpu_only":
+        meets_speed_floor = bool(
+            conservative_tps is not None
+            and conservative_tps >= budgets.MIN_USABLE_TPS
+            and weights_source != "estimated"
+        )
+
+    # Context window: tier target, clamped by the model's native max (when
+    # lemond reports one) and by what spare budget can hold at this dtype,
+    # rounded down to a tile. Below-floor ⇒ unusable regardless of speed.
+    spare_gib = 0.0
+    if placement == "resident":
+        spare_gib = capacity - weights_gb if platform != "cpu_only" else combined - weights_gb
+    elif placement == "spilled":
+        spare_gib = combined - weights_gb
+    achievable_floor_ctx = (
+        budgets.CTX_FLOOR_TOKENS + (spare_gib * 1024 ** 3) / kv_bpt
+        if placement and spare_gib >= 0
+        else 0.0
+    )
+    native_max = row.get("max_context_tokens")
+    window = min(float(tier_target), float(achievable_floor_ctx))
+    if isinstance(native_max, (int, float)) and native_max > 0:
+        window = min(window, float(native_max))
+    ctx_window_tokens = budgets.round_to_tile(int(window)) if placement else 0
+
+    usable = bool(
+        placement
+        and meets_speed_floor
+        and ctx_window_tokens >= budgets.CTX_FLOOR_TOKENS
+        and weights_source != "estimated"
+    )
+    return {
+        "placement": placement,
+        "fits": bool(placement),
+        "usable": usable,
+        "meets_speed_floor": bool(meets_speed_floor) if placement else False,
+        "slow": bool(placement and not meets_speed_floor),
+        "ctx_window_tokens": ctx_window_tokens,
+        "kv_k_dtype": k_dtype,
+        "kv_v_dtype": v_dtype,
+        "weights_gb": weights_gb,
+        "weights_source": weights_source,
+        "active_params_b": profile["active_params_b"],
+        "total_params_b": profile["total_params_b"],
+        "moe": profile["moe"],
+        "active_unknown": profile["active_unknown"],
+        "weight_reads_per_token_gb": round(reads_per_token_gb, 3),
+        "conservative_tps": conservative_tps,
+    }
+
+
+def usable_candidates(
+    classified: list[tuple[dict[str, Any], dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """Rows that may be offered, with the CPU-only below-floor fallback.
+
+    Everything that clears both gates passes. If *nothing* does and a slow
+    candidate exists (CPU-only boxes), the fastest of those is still offered —
+    labeled slow — rather than an empty picker.
+    """
+    good = [fit for row, fit in classified if fit["usable"]]
+    if good:
+        return good
+    slow = [(row, fit) for row, fit in classified if fit["placement"]]
+    slow.sort(key=lambda pair: pair[1].get("conservative_tps") or 0.0, reverse=True)
+    return [slow[0][1]] if slow else []
