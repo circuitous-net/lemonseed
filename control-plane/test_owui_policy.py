@@ -250,6 +250,18 @@ class TestManifest(unittest.TestCase):
         params = settings["models.default_params"].spec.value
         self.assertEqual(params["function_calling"], "legacy")
         self.assertIn("Lemonseed", params["system"])
+        # Regression pin (the "Lemonseed does not know my name" bug): OWUI
+        # substitutes only the unspaced exact tokens (utils/task.py); spaced
+        # forms reach the model literally.
+        self.assertIn("{{USER_NAME}}", params["system"])
+        self.assertIn("{{CURRENT_DATE}}", params["system"])
+        self.assertNotIn("{{ USER_NAME }}", params["system"])
+        self.assertNotIn("{{ CURRENT_DATE }}", params["system"])
+        # The chat-delivered copy: every owned definition carries the same
+        # prompt as params.system — OWUI 0.14.x strips the global default
+        # from the wire and renders only the row-level system.
+        for d in definitions.values():
+            self.assertEqual(d["params"]["system"], params["system"])
         perms = settings["user.permissions"].spec.value
         self.assertTrue(perms["features"]["api_keys"])
         self.assertTrue(perms["features"]["automations"])
@@ -1045,6 +1057,69 @@ class TestPlanner(unittest.TestCase):
             payload["access_grants"],
             [{"principal_type": "user", "principal_id": "*", "permission": "read"}],
         )
+
+    def test_models_owned_system_prompt_self_heals_onto_existing_row(self) -> None:
+        # The identity prompt is an owned params key: OWUI 0.14.x delivers
+        # only the row-level params.system to the model (the global default
+        # is stripped before the wire), so a row created before the prompt
+        # shipped must gain it on reconcile — and OWUI's own leaves survive.
+        prompt = "You are Lemonseed, the resident AI. {{USER_NAME}}"
+        want = {
+            "id": "lemonseed-ai", "name": "Lemonseed AI",
+            "base_model_id": None,
+            "meta": {"toolIds": ["server:mcp:lemonseed-tools"]},
+            "params": {"function_calling": "default", "system": prompt},
+        }
+        have = {
+            **want,
+            "params": {"temperature": 0.7},
+        }
+        result = self._models_plan(
+            {"lemonseed-ai": want}, {"lemonseed-ai": have},
+            definitions={"lemonseed-ai": want},
+        )
+        updates = [a for a in result.actions if a.op == "update"]
+        self.assertEqual(len(updates), 1)
+        params = (updates[0].payload or {}).get("params") or {}
+        self.assertEqual(params["system"], prompt)
+        self.assertEqual(params["function_calling"], "default")
+        self.assertEqual(params.get("temperature"), 0.7)
+
+    def test_models_system_prompt_user_edit_is_restored(self) -> None:
+        # Owned-key semantics on Lemonseed rows: the appliance identity is
+        # policy, not a per-row preference. A user who wants a different
+        # persona creates their own model — the reserved-name rule keeps the
+        # Lemonseed space ours — and reconcile restores the manifest prompt.
+        manifest_prompt = "You are Lemonseed, the resident AI."
+        want = {
+            "id": "lemonseed-ai", "name": "Lemonseed AI",
+            "base_model_id": None, "meta": {},
+            "params": {"function_calling": "default", "system": manifest_prompt},
+        }
+        have = {
+            **want,
+            "params": {"function_calling": "default", "system": "you are a pirate"},
+        }
+        result = self._models_plan(
+            {"lemonseed-ai": want}, {"lemonseed-ai": have},
+            definitions={"lemonseed-ai": want},
+        )
+        updates = [a for a in result.actions if a.op == "update"]
+        self.assertEqual(len(updates), 1)
+        params = (updates[0].payload or {}).get("params") or {}
+        self.assertEqual(params["system"], manifest_prompt)
+
+    def test_models_system_prompt_match_is_silent(self) -> None:
+        want = {
+            "id": "lemonseed-ai", "name": "Lemonseed AI",
+            "base_model_id": None, "meta": {},
+            "params": {"function_calling": "default", "system": "You are Lemonseed."},
+        }
+        result = self._models_plan(
+            {"lemonseed-ai": want}, {"lemonseed-ai": want},
+            definitions={"lemonseed-ai": want},
+        )
+        self.assertEqual(result.actions, [])
 
     def test_models_meta_and_params_match_is_silent(self) -> None:
         want = {

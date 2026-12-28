@@ -55,7 +55,7 @@ let
        ${cpSrc}/model_store.py ${cpSrc}/lemond_client.py ${cpSrc}/updates.py \
        ${cpSrc}/settings.py ${cpSrc}/journal.py ${cpSrc}/hardware_password.py \
        ${cpSrc}/owui_client.py ${cpSrc}/openai_endpoint.py \
-       ${cpSrc}/owui_policy.py ${cpSrc}/owui_portal.py ${cpSrc}/owui-policy.json \
+       ${cpSrc}/owui_policy.py ${cpSrc}/household_prompt.py ${cpSrc}/owui_portal.py ${cpSrc}/owui-policy.json \
        ${cpSrc}/image_pins.py ${cpSrc}/container-images.json \
        ${cpSrc}/modules_catalog.py ${cpSrc}/module_manager.py \
        ${cpSrc}/mcp_proxy.py ${cpSrc}/health.py \
