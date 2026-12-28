@@ -4121,7 +4121,9 @@ function createModelPicker(opts) {
     if (fit.below_floor) return 'Native context window is smaller than Lemonseed targets.';
     if (fit.placement === 'spilled') return 'Runs partly from system memory \u2014 slower replies.';
     if (fit.measured_tps) {
-      return '\u2248' + Math.round(fit.measured_tps * 0.75 * 60) + ' words/min (measured on this box).';
+      // No provenance suffix — it line-wraps the card note; the fact that
+      // the number exists means lemond measured it here.
+      return '\u2248' + Math.round(fit.measured_tps * 0.75 * 60) + ' words/min.';
     }
     return '';
   }
