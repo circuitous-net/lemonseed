@@ -181,10 +181,12 @@ class VariantSwitchTests(unittest.TestCase):
         catalog.write_served("Gemma-4-31B-it-GGUF", 65536, "smart")
 
     def _plan(self, smart_downloaded: bool, fast_downloaded: bool):
-        # Both variants fully resident (32 GiB VRAM) so fit/usable is driven
-        # by the preference ranking, not by a too-small box.
+        # Deterministic fits: the dense pick spills and crawls (~5 tok/s),
+        # the MoE stays resident and quick (~80) — a real Fast variant. A box
+        # where both run at the same speed has NO fast variant
+        # (see test_no_fast_without_speedup).
         hw = {
-            "gpus": [{"vram_gb": 32.0, "integrated": False, "vendor": "nvidia"}],
+            "gpus": [{"vram_gb": 20.0, "integrated": False, "vendor": "nvidia"}],
             "ram_gb": 32.0,
         }
         entries = [
@@ -197,12 +199,39 @@ class VariantSwitchTests(unittest.TestCase):
              "recipe": "llamacpp", "labels": ["chat"],
              "size_gb": 14.0, "downloaded": fast_downloaded},
         ]
+        def _fake_fit(m, platform_budgets):
+            spilled = m["name"].startswith("Gemma-4-31B")
+            return {
+                "placement": "spilled" if spilled else "resident",
+                "usable": True,
+                "conservative_tps": 5.0 if spilled else 80.0,
+                "ctx_window_tokens": 65536,
+                "kv_k_dtype": "q8_0", "kv_v_dtype": "q8_0",
+                "weights_source": "gguf", "moe": not spilled,
+                "total_params_b": 31.0 if spilled else 26.0,
+                "active_params_b": 31.0 if spilled else 4.0,
+                # Dense reads its whole 18.8 GB per token when spilled; the
+                # MoE only touches ~2 GB of active experts.
+                "weight_reads_per_token_gb": 18.8 if spilled else 2.1,
+            }
+
+        # Dense clearly smarter (8 pts, beyond the sticky-margin swap), MoE
+        # still within FAST_SCORE_MARGIN — a legitimate Fast variant.
+        fake_scores = {"Gemma-4-31B-it-GGUF": {"score": 68.0},
+                       "Gemma-4-26B-A4B-it-GGUF": {"score": 60.0}}
         catalog.write_model_choice("gemma")
         with mock.patch.object(
             catalog, "discover_models", return_value=entries
-        ), mock.patch.object(catalog, "load_scores", return_value=None):
+        ), mock.patch.object(
+            catalog, "load_scores", return_value=None
+        ), mock.patch.object(
+            catalog, "_match_score",
+            side_effect=lambda e, s: fake_scores.get(e["name"]),
+        ), mock.patch.object(
+            catalog, "classify_fit", side_effect=_fake_fit
+        ):
             plan = catalog.plan_model(hw)
-        families = catalog.families_view(hw, entries=entries)
+            families = catalog.families_view(hw, entries=entries)
         by_id = {f["id"]: f for f in families}
         return plan, by_id["gemma"]
 
@@ -231,6 +260,67 @@ class VariantSwitchTests(unittest.TestCase):
         v = family["variants"]
         self.assertEqual(v["smart"]["name"], "Gemma-4-31B-it-GGUF")
         self.assertEqual(v["fast"]["name"], "Gemma-4-26B-A4B-it-GGUF")
+
+
+class FastVariantGateTests(unittest.TestCase):
+    """A 'Fast' variant must be quicker AND not much worse (BM round: Qwen
+    fast picked a 0.6B; Liquid fast picked the older same-speed model)."""
+
+    def _rows(self, entries):
+        hw = {
+            "gpus": [{"vram_gb": 64.0, "integrated": False, "vendor": "nvidia"}],
+            "ram_gb": 64.0,
+        }
+        cat = catalog.load_catalog()
+        fam = [f for f in cat["families"] if f["id"] == "gemma"][0]
+        models = catalog._family_models(fam, entries)
+        catalog.attach_fits(models, budgets.compute_budgets(hw))
+        return models
+
+    def test_no_fast_without_speedup(self) -> None:
+        # Same-shape siblings at the same speed: no Fast variant, whatever
+        # the weight-read tie-break says.
+        entries = [
+            {"name": "Gemma-4-26B-A4B-it-GGUF", "repo": "unsloth/gemma-4",
+             "recipe": "llamacpp", "labels": ["chat"], "size_gb": 14.0,
+             "downloaded": True},
+            {"name": "LFM2-8B-A1B-GGUF", "repo": "liquid/lfm2",
+             "recipe": "llamacpp", "labels": ["chat"], "size_gb": 14.0,
+             "downloaded": True},
+        ]
+        models = self._rows(entries)
+        for m in models:  # same speed, different names
+            m["fit"]["conservative_tps"] = 100.0
+        self.assertIsNone(catalog._variant_pick(models, "fast"))
+
+    def test_no_fast_for_much_worse_model(self) -> None:
+        entries = [
+            {"name": "Qwen4-35B-A3B-GGUF", "repo": "qwen/qwen4",
+             "recipe": "llamacpp", "labels": ["chat"], "size_gb": 20.0,
+             "downloaded": True},
+            {"name": "Qwen3-0.6B-GGUF", "repo": "qwen/qwen3",
+             "recipe": "llamacpp", "labels": ["chat"], "size_gb": 1.0,
+             "downloaded": False},
+        ]
+        models = self._rows(entries)
+        for m in models:
+            m["fit"]["conservative_tps"] = (
+                30.0 if "Qwen4" in m["name"] else 200.0
+            )
+            m["score"] = 69.9 if "Qwen4" in m["name"] else 55.0
+        self.assertIsNone(catalog._variant_pick(models, "fast"))
+
+    def test_effective_bias_falls_back_to_smart(self) -> None:
+        entries = [
+            {"name": "LFM2-8B-A1B-GGUF", "repo": "liquid/lfm2",
+             "recipe": "llamacpp", "labels": ["chat"], "size_gb": 14.0,
+             "downloaded": True},
+        ]
+        models = self._rows(entries)
+        for m in models:
+            m["fit"]["conservative_tps"] = 100.0
+        self.assertEqual(catalog.effective_bias(models, "fast"), "smart")
+        self.assertEqual(catalog.effective_bias(models, "smart"), "smart")
 
 
 class SameFamilyTests(unittest.TestCase):

@@ -267,9 +267,13 @@ input:focus-visible, select:focus-visible {
   display: flex; justify-content: flex-end;
   margin: 0 var(--sp-2) 0;
 }
-.model-dl-head span {
+.model-dl-head div {
   width: calc(2 * 1.5em + var(--sp-2)); text-align: center;
-  font-size: 0.68rem; color: var(--ink-faint); letter-spacing: 0.04em;
+  font-size: 0.68rem; line-height: 1.3;
+  color: var(--ink-faint); letter-spacing: 0.04em;
+  /* The hairline belongs to the emoji columns only — never across the card. */
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 2px;
 }
 .model-card:hover { background: rgba(43, 42, 38, 0.05); }
 .model-card.selected { background: var(--bar-odd);
@@ -332,12 +336,14 @@ input:focus-visible, select:focus-visible {
 .model-legend-term { font-weight: bold; white-space: nowrap; }
 /* M10 fast/smart bias control above the cards. */
 .model-bias {
-  display: flex; gap: var(--sp-1); flex-wrap: wrap;
-  align-items: baseline; justify-content: flex-end;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2); align-items: center;
   margin: 0 0 var(--sp-1);
 }
-.model-bias-lede { flex: 1 1 auto; color: var(--ink-faint); font-size: 0.82rem;
-                   min-width: 16em; }
+.model-bias-lede { color: var(--ink-faint); font-size: 0.82rem; }
+.model-bias-actions {
+  display: flex; gap: var(--sp-1); flex-wrap: wrap; justify-content: flex-end;
+}
 .model-bias-btn {
   border: 1px solid var(--line-soft); background: transparent; color: inherit;
   font: inherit; font-size: 0.85rem; padding: var(--sp-0) var(--sp-2);

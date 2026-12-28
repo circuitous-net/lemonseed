@@ -713,7 +713,8 @@ def families_view(
         # visibly re-targets the family even before anything reloads. When
         # nothing fits this box the ranked list is empty — fall back to the
         # first listed offering so the card still shows what the family is.
-        ranked = bias_rank(models, current_bias(choice))
+        family_bias = effective_bias(models, current_bias(choice))
+        ranked = bias_rank(models, family_bias)
         best = (auto_pick(ranked) if ranked else None) or (models[0] if models else None)
         loaded = bool(loaded_model) and any(
             m.get("name") == loaded_model or m.get("raw_id") == loaded_model
@@ -722,6 +723,9 @@ def families_view(
         # The two download-state cells (Smart column / Fast column): each is
         # the family's top pick under that preference, with its downloaded
         # flag so the client can render available-vs-downloaded without math.
+        # The columns describe the FAMILY's offerings (which preferences have
+        # a variant at all + downloaded state), independent of the active
+        # preference — a qualifying gate may leave a family with no Fast.
         variants = {
             pref: _variant_payload(pick)
             for pref, pick in (
@@ -771,16 +775,70 @@ def _match_by_id(
     return None
 
 
+# A "Fast" variant must earn its label (BM round: Qwen fast picked a 0.6B —
+# technically the quickest thing in the family and an absurd answer). The pick
+# must be meaningfully quicker than the Smart pick AND not much worse at the
+# job; otherwise the family has no Fast variant and the preference is inert.
+FAST_SPEEDUP_MIN = 1.3
+FAST_SCORE_MARGIN = 10.0  # ten whatmodel points worse is "just small"
+
+
+def _fit_number(model: dict[str, Any], key: str) -> Optional[float]:
+    value = (model.get("fit") or {}).get(key)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _variant_pick(
     models: list[dict[str, Any]], pref: str
 ) -> Optional[dict[str, Any]]:
     """The family's top usable pick under a preference (Smart / Fast).
 
     Drawn from candidates that clear the fit gates — an unavailable variant
-    renders as an empty cell, not as a broken offer.
+    renders as an empty cell, not as a broken offer. ``pref == "fast"`` adds
+    the qualify gates: if the quickest candidate is not meaningfully quicker
+    than the Smart pick, or is much worse at the job, there IS no Fast variant.
     """
     ranked = bias_rank(models, pref)
-    return auto_pick(ranked) if ranked else None
+    fast = auto_pick(ranked) if ranked else None
+    if pref != "fast" or fast is None:
+        return fast
+    smart_ranked = bias_rank(models, "smart")
+    smart = auto_pick(smart_ranked) if smart_ranked else None
+    if smart is None:
+        return fast
+    if fast.get("name") == smart.get("name"):
+        return None  # the ranking already agrees — no distinct variant
+    fast_tps, smart_tps = _fit_number(fast, "conservative_tps"), _fit_number(
+        smart, "conservative_tps"
+    )
+    if (
+        fast_tps is not None
+        and smart_tps is not None
+        and fast_tps < FAST_SPEEDUP_MIN * smart_tps
+    ):
+        return None  # no real speed-up (LFM2 vs LFM2.5: same 1B-active shape)
+    fast_score, smart_score = fast.get("score"), smart.get("score")
+    if (
+        isinstance(fast_score, (int, float))
+        and isinstance(smart_score, (int, float))
+        and smart_score - fast_score > FAST_SCORE_MARGIN
+    ):
+        return None  # a much worse model is not "Fast", it's just small
+    return fast
+
+
+def effective_bias(models: list[dict[str, Any]], bias: str) -> str:
+    """The preference that actually resolves for this family.
+
+    A "fast" request on a family without a qualifying Fast variant plans
+    exactly like "smart" — the selector has no impact there (BM round).
+    """
+    if bias != "fast":
+        return bias
+    return "fast" if _variant_pick(models, "fast") is not None else "smart"
 
 
 def _variant_payload(pick: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
@@ -843,7 +901,7 @@ def resolve_plan_choice(
             attach_fits(matches, budgets.compute_budgets(hardware))
         except Exception as exc:  # noqa: BLE001 — consent rule stands on rank alone
             print(f"catalog: fit attach failed in plan ({exc})", flush=True)
-        ranked = bias_rank(matches, current_bias(choice))
+        ranked = bias_rank(matches, effective_bias(matches, current_bias(choice)))
         pinned = _match_by_id(matches, model_id)
         if pinned is not None:
             # M10 switch rule: the preference may re-target a pinned family
@@ -1113,7 +1171,7 @@ def plan_model(
 
     # Auto (or a chosen family with nothing offered): walk the families in
     # config order — default first — and take the first with an offering.
-    bias = current_bias(read_model_choice())
+    user_bias = current_bias(read_model_choice())
     try:
         platform_budgets = budgets.compute_budgets(hardware)
     except Exception as exc:  # noqa: BLE001 — plan must degrade, not crash
@@ -1130,7 +1188,7 @@ def plan_model(
         # M10: auto planning ranks by the active bias and only among candidates
         # that fit the box (placement exists) — a top-scoring model that cannot
         # hold the floor context is not offered to auto users.
-        ranked = bias_rank(models, bias)
+        ranked = bias_rank(models, effective_bias(models, user_bias))
         if not ranked:
             continue
         best = ranked[0]

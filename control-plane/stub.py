@@ -3973,7 +3973,7 @@ def settings_rail() -> str:
 MODEL_PICKER_SECTION = r"""
 <h2>Large Language Model</h2>
 <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
-<div class="model-dl-head" aria-hidden="true"><span>download</span></div>
+<div id="model-controls"></div>
 <div id="model-cards" class="model-cards"></div>
 <div class="model-legend">
 <span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
@@ -4138,11 +4138,8 @@ function createModelPicker(opts) {
         ? 'layer-split across GPU + system RAM' : 'fully in fast memory'),
       'context: ' + (sel.serve_ctx_size || sel.ctx_size || fit.ctx_window_tokens)
         + ' tokens @ ' + fit.kv_k_dtype + '/' + fit.kv_v_dtype + ' KV',
-      'speed: ' + (fit.measured_tps
-        ? fit.measured_tps + ' tok/s (measured)'
-        : (fit.conservative_tps != null
-            ? '\u2265' + fit.conservative_tps + ' tok/s (projected floor)'
-            : 'will be shown after your first chat sessions')),
+      // No speed line: the projection floor confused people and measured
+      // t/s never populated reliably; cards carry the human-speed story.
     ];
     return lines;
   }
@@ -4173,28 +4170,44 @@ function createModelPicker(opts) {
     // M10 fast/smart bias control: brain = Smart (default), rabbit = Fast.
     // Bias-only POST re-plans without touching the family/model pin; non-admin
     // users see the toggle but a 401 surfaces through onRefused, like picks do.
-    if (data.bias) {
-      const biasRow = document.createElement('div');
-      biasRow.className = 'model-bias';
-      const biasLede = document.createElement('span');
-      biasLede.className = 'model-bias-lede';
-      biasLede.textContent = 'Some models have variants optimized for intelligence or speed; in these cases, you can select a preference:';
-      biasRow.appendChild(biasLede);
-      for (const opt of [
-        { id: 'smart', icon: '\uD83E\uDDE0', label: 'Smart' },
-        { id: 'fast', icon: '\uD83D\uDC07', label: 'Fast' },
-      ]) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'model-bias-btn'
-          + (data.bias === opt.id ? ' active' : '');
-        btn.dataset.bias = opt.id;
-        btn.textContent = opt.icon + ' ' + opt.label
-          + (opt.id === 'fast' ? ' \u00b7 quickest replies' : ' \u00b7 best quality');
-        btn.addEventListener('click', function () { onBiasClick(opt.id); });
-        biasRow.appendChild(btn);
+    // Controls live above the cards: preference row (text left, buttons
+    // right — two columns so the copy wraps instead of pushing the buttons
+    // to a new line), then the download-status header directly above the
+    // first card's emoji columns.
+    const controls = document.getElementById(opts.controlsId || 'model-controls');
+    if (controls) {
+      controls.innerHTML = '';
+      if (data.bias) {
+        const biasRow = document.createElement('div');
+        biasRow.className = 'model-bias';
+        const biasLede = document.createElement('span');
+        biasLede.className = 'model-bias-lede';
+        biasLede.textContent = 'Some models have variants optimized for intelligence or speed; in these cases, you can select a preference:';
+        biasRow.appendChild(biasLede);
+        const actions = document.createElement('span');
+        actions.className = 'model-bias-actions';
+        for (const opt of [
+          { id: 'smart', icon: '\uD83E\uDDE0', label: 'Smart' },
+          { id: 'fast', icon: '\uD83D\uDC07', label: 'Fast' },
+        ]) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'model-bias-btn'
+            + (data.bias === opt.id ? ' active' : '');
+          btn.dataset.bias = opt.id;
+          btn.textContent = opt.icon + ' ' + opt.label
+            + (opt.id === 'fast' ? ' \u00b7 quickest replies' : ' \u00b7 best quality');
+          btn.addEventListener('click', function () { onBiasClick(opt.id); });
+          actions.appendChild(btn);
+        }
+        biasRow.appendChild(actions);
+        controls.appendChild(biasRow);
       }
-      el.appendChild(biasRow);
+      const dlHead = document.createElement('div');
+      dlHead.className = 'model-dl-head';
+      dlHead.setAttribute('aria-hidden', 'true');
+      dlHead.innerHTML = '<div>download<br>status</div>';
+      controls.appendChild(dlHead);
     }
     // While any pull is in flight the offer would read as "change course
     // mid-download" — hide it until the engine settles again.
@@ -6649,6 +6662,22 @@ class Handler(BaseHTTPRequestHandler):
                 if chat_state.get("state") == "ready"
                 else ""
             )
+            # The picker's plan must agree with what chat_ready will actually
+            # serve — same sticky resolution. The served context is stamped
+            # here with the SAME math chat_ready loads with (M10 tiers): a
+            # family-default 16384 in the catalog must never read as the real
+            # window (BM round: nerd box showed 16384 while lemond said 128k).
+            picker_plan = plan_model(report, loaded_model=loaded_model or None)
+            picker_sel = picker_plan.get("selection")
+            if isinstance(picker_sel, dict) and picker_sel:
+                try:
+                    picker_sel["serve_ctx_size"] = int(
+                        catalog.load_options_for(dict(picker_sel), report)[
+                            "ctx_size"
+                        ]
+                    )
+                except Exception as exc:  # noqa: BLE001 — display only
+                    print(f"picker ctx stamp: {exc}", flush=True)
             self._json(
                 200,
                 {
@@ -6658,9 +6687,7 @@ class Handler(BaseHTTPRequestHandler):
                     "families": catalog.families_view(
                         report, loaded_model=loaded_model or None
                     ),
-                    # The picker's plan must agree with what chat_ready will
-                    # actually serve — same sticky resolution.
-                    "plan": plan_model(report, loaded_model=loaded_model or None),
+                    "plan": picker_plan,
                     # Real pull progress (P5.2): the picker renders this as a
                     # live status row instead of the shell's Net bar.
                     "download": {
