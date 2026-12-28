@@ -4412,6 +4412,10 @@ function createModelPicker(opts) {
     askVariantDownload(fam, bias).then(function (verdict) {
       if (verdict === 'download' && fam.id) setBias(bias, target.id);
       else if (verdict === 'stay') setBias(bias === 'fast' ? 'smart' : 'fast');
+      // 'go': no consent needed — store the preference. Whether weights
+      // move is then the planner's call (sticky hold), not ours: a bias
+      // toggle must never start a pull on its own.
+      else setBias(bias);
     });
   }
 
