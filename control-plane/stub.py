@@ -3972,7 +3972,7 @@ def settings_rail() -> str:
 # refusal says there.
 MODEL_PICKER_SECTION = r"""
 <h2>Large Language Model</h2>
-<p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
+<p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs.</p>
 <div id="model-controls"></div>
 <div id="model-cards" class="model-cards"></div>
 <div class="model-legend">
@@ -4182,7 +4182,7 @@ function createModelPicker(opts) {
         biasRow.className = 'model-bias';
         const biasLede = document.createElement('span');
         biasLede.className = 'model-bias-lede';
-        biasLede.textContent = 'Some models have variants optimized for intelligence or speed; in these cases, you can select a preference:';
+        biasLede.textContent = 'When multiple options exist, should Lemonseed select smarter or faster models?';
         biasRow.appendChild(biasLede);
         const actions = document.createElement('span');
         actions.className = 'model-bias-actions';

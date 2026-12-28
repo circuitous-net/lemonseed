@@ -824,9 +824,9 @@ input:focus-visible, select:focus-visible {
 .model-bias {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--sp-2); align-items: center;
-  margin: 0 0 var(--sp-1);
+  margin: var(--sp-3) 0 var(--sp-1);
 }
-.model-bias-lede { color: var(--ink-faint); font-size: 0.82rem; }
+.model-bias-lede { color: inherit; font-size: 1rem; }
 .model-bias-actions {
   display: flex; gap: var(--sp-1); flex-wrap: wrap; justify-content: flex-end;
 }
@@ -844,7 +844,7 @@ input:focus-visible, select:focus-visible {
 /* Info for nerds: the technical detail behind the served model. */
 .model-nerd {
   border: 1px solid var(--line-soft); padding: var(--sp-1) var(--sp-2);
-  color: var(--ink-faint); font-size: 0.8rem; margin-top: var(--sp-1);
+  color: var(--ink-faint); font-size: 0.8rem; margin-top: var(--sp-4);
 }
 .model-nerd summary { cursor: pointer; }
 .model-nerd pre {
