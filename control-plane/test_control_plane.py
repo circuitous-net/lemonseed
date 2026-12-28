@@ -434,6 +434,39 @@ class ModelPickerTests(unittest.TestCase):
         by_id = {f["id"]: f for f in families}
         self.assertEqual((by_id["qwen"]["update"] or {}).get("model_id"), "Qwen4-35B-A3B-GGUF")
 
+    def test_family_update_offer_respects_bias_and_downloaded(self) -> None:
+        # BM round, Gemma: a Fast user with BOTH variants downloaded must not
+        # be offered the Dense 31B (catalog order) as a "new model".
+        fit_fast = {"placement": "resident", "usable": True,
+                    "conservative_tps": 80.0, "weight_reads_per_token_gb": 2.1}
+        fit_dense = {"placement": "spilled", "usable": True,
+                     "conservative_tps": 5.0, "weight_reads_per_token_gb": 18.8}
+        both = [
+            {"name": "Gemma-4-31B-it-GGUF", "raw_id": "g31",
+             "score": 65.0, "display_name": "Gemma 4 31B",
+             "weights_gb": 18.2, "downloaded": True, "fit": dict(fit_dense)},
+            {"name": "Gemma-4-26B-A4B-it-GGUF", "raw_id": "g26",
+             "score": 62.0, "display_name": "Gemma 4 26B A4B",
+             "weights_gb": 14.0, "downloaded": True, "fit": dict(fit_fast)},
+        ]
+        with mock.patch.object(catalog, "current_bias", return_value="fast"):
+            # Effective pick under Fast is the MoE — already served and
+            # downloaded: no offer, even though Dense scores higher.
+            self.assertIsNone(
+                catalog.family_update_offer("gemma", both, "Gemma-4-26B-A4B-it-GGUF"))
+        with mock.patch.object(catalog, "current_bias", return_value="smart"):
+            # Smart clicked on a family whose upgrade is NOT downloaded:
+            # offer it.
+            undl = [dict(m, downloaded=False) for m in both]
+            self.assertIsNone(
+                catalog.family_update_offer("gemma", undl, "Gemma-4-31B-it-GGUF"))
+            fresh = [dict(undl[0]), dict(undl[1], name="Gemma-5-31B-it-GGUF",
+                                         raw_id="g5", score=68.0,
+                                         display_name="Gemma 5 31B")]
+            offer = catalog.family_update_offer(
+                "gemma", fresh, "Gemma-4-26B-A4B-it-GGUF")
+        self.assertIsNone(offer)  # a Fast user is never offered the Dense
+
     def test_family_update_offer_needs_a_scored_baseline(self) -> None:
         # The served model left the snapshot (or predates scoring): no honest
         # claim of improvement, so no offer — even though best is scored.
