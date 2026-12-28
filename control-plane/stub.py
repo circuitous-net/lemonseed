@@ -31,6 +31,7 @@ from zoneinfo import available_timezones
 
 import audit
 import auth
+import calibration
 import catalog
 import chat_ready
 import data_services
@@ -3023,6 +3024,7 @@ def page_shell(snap: dict[str, Any], *, view: str = "chat") -> bytes:
 <iframe id="panel-frame" class="{panel_frame_class}" title="Settings" src="{panel_src}"></iframe>
 </div>
 </main>
+<script>{DIALOG_JS}</script>
 <script>{PORTAL_FETCH_JS}</script>
 <script>{ACCOUNT_JS}</script>
 <script>{MODEL_PICKER_JS}</script>
@@ -3977,12 +3979,15 @@ def settings_rail() -> str:
 # refusal says there.
 MODEL_PICKER_SECTION = r"""
 <h2>Large Language Model</h2>
-<p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs, and Lemonseed will download it for you. These are large files and may take a long time to download on slower internet connections.</p>
+<p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs.</p>
+<div class="eq-rule" role="separator">=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-</div>
+<div id="model-controls"></div>
 <div id="model-cards" class="model-cards"></div>
 <div class="model-legend">
 <span class="model-legend-term">SMART:</span><span>An overall quality score indicating how well the model performed on a wide range of benchmarks; scores are from the open-source <a href="https://whatmodel.sh" target="_blank" rel="noopener">whatmodel.sh</a> LLM ranking (CC BY-SA 4.0), and Lemonseed picks the best-scoring model your hardware can run.</span>
-<span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smarter models tend to be larger.</span>
+<span class="model-legend-term">SIZE:</span><span>The overall size of the model. This defines how much data must be downloaded, and roughly how much GPU memory it will consume on your Lemonseed. Smaller models usually answer faster; smarter ones tend to be larger.</span>
 </div>
+<div id="model-nerd"></div>
 """
 MODEL_PICKER_JS = r"""
 // Card layout (BM-3 feedback): left column = flag + name with SMART and SIZE
@@ -4023,12 +4028,39 @@ function makeModelCard(opts) {
     sizeEl.textContent = 'SIZE: ' + Number(opts.sizeGb).toFixed(1) + 'GB';
     left.appendChild(sizeEl);
   }
+  // M10 placement/speed note for this family's best fit (human terms only —
+  // the technical detail lives in the Info-for-nerds disclosure).
+  if (opts.note) {
+    const noteEl = document.createElement('span');
+    noteEl.className = 'model-card-note';
+    noteEl.textContent = opts.note;
+    left.appendChild(noteEl);
+  }
   card.appendChild(left);
 
   const descEl = document.createElement('span');
   descEl.className = 'model-card-desc';
   descEl.textContent = opts.desc;
   card.appendChild(descEl);
+
+  // Download-state cells: one per preference, an emoji wide. Empty = this
+  // family has no such variant; faded emoji = available but not downloaded;
+  // full-color emoji = already on disk.
+  const dl = document.createElement('span');
+  dl.className = 'model-card-dl';
+  for (const pref of ['smart', 'fast']) {
+    const cell = document.createElement('span');
+    cell.className = 'model-card-dl-cell';
+    const v = (opts.variants || {})[pref];
+    if (v) {
+      cell.textContent = pref === 'fast' ? '\uD83D\uDC07' : '\uD83E\uDDE0';
+      cell.title = (pref === 'fast' ? 'Fast: ' : 'Smart: ') + v.display_name
+        + (v.downloaded ? ' (downloaded)' : ' (not downloaded)');
+      if (!v.downloaded) cell.classList.add('undownloaded');
+    }
+    dl.appendChild(cell);
+  }
+  card.appendChild(dl);
 
   // Thin progress track, always rendered so card height never shifts; only
   // the downloading family's fill is visible.
@@ -4043,8 +4075,10 @@ function makeModelCard(opts) {
   // landing copy never names the new model — users can't read "35B-A3B";
   // the Settings pane opts into showing it.
   if (opts.update) {
+    // The toolkit's callout treatment (the '>' gutter) makes the offer
+    // read as a notice rather than body copy.
     const panel = document.createElement('div');
-    panel.className = 'model-update';
+    panel.className = 'model-update callout';
     let text;
     if (opts.showUpdateName) {
       text = 'New model: ' + opts.update.display_name + '. ';
@@ -4086,6 +4120,42 @@ function createModelPicker(opts) {
   const api = {};
   let pendingFamily = null;
 
+  // Decode speed in human terms: t/s → words/min. Mirrors calibration's
+  // WORDS_PER_TOKEN (0.75) — keep the two in step.
+  function fitNote(fit) {
+    if (!fit || !fit.placement) return '';
+    if (fit.slow) return 'Below this box\u2019s speed floor \u2014 replies will be slow.';
+    if (fit.below_floor) return 'Native context window is smaller than Lemonseed targets.';
+    if (fit.placement === 'spilled') return 'Runs partly from system memory \u2014 slower replies.';
+    if (fit.measured_tps) {
+      // No provenance suffix — it line-wraps the card note; the fact that
+      // the number exists means lemond measured it here.
+      return '\u2248' + Math.round(fit.measured_tps * 0.75 * 60) + ' words/min.';
+    }
+    return '';
+  }
+
+  function nerdLines(plan) {
+    const sel = (plan || {}).selection || {};
+    const fit = sel.fit;
+    if (!sel.name || !fit) return null;
+    const shape = fit.moe
+      ? 'MoE \u00b7 ' + fit.total_params_b + 'B total / ' + fit.active_params_b + 'B active'
+      : (fit.total_params_b ? 'Dense \u00b7 ' + fit.total_params_b + 'B' : 'shape unknown');
+    const lines = [
+      'model: ' + sel.name,
+      'weights: ' + fit.weights_gb + ' GB (' + fit.weights_source + ')',
+      'shape: ' + shape,
+      'placement: ' + (fit.placement === 'spilled'
+        ? 'layer-split across GPU + system RAM' : 'fully in fast memory'),
+      'context: ' + (sel.serve_ctx_size || sel.ctx_size || fit.ctx_window_tokens)
+        + ' tokens @ ' + fit.kv_k_dtype + '/' + fit.kv_v_dtype + ' KV',
+      // No speed line: the projection floor confused people and measured
+      // t/s never populated reliably; cards carry the human-speed story.
+    ];
+    return lines;
+  }
+
   function cardsEl() { return document.getElementById(opts.cardsId); }
   function cardFor(familyId) {
     const el = cardsEl();
@@ -4094,11 +4164,14 @@ function createModelPicker(opts) {
     return hit || null;
   }
 
+  let lastData = null;
+
   async function load() {
     try {
       const res = await portalFetch('/_lemonseed/api/models');
       if (!res.ok) return;
-      render(await res.json());
+      lastData = await res.json();
+      render(lastData);
     } catch (_err) {}
   }
 
@@ -4106,6 +4179,48 @@ function createModelPicker(opts) {
     const el = cardsEl();
     if (!el) return;
     el.innerHTML = '';
+    // M10 fast/smart bias control: brain = Smart (default), rabbit = Fast.
+    // Bias-only POST re-plans without touching the family/model pin; non-admin
+    // users see the toggle but a 401 surfaces through onRefused, like picks do.
+    // Controls live above the cards: preference row (text left, buttons
+    // right — two columns so the copy wraps instead of pushing the buttons
+    // to a new line), then the download-status header directly above the
+    // first card's emoji columns.
+    const controls = document.getElementById(opts.controlsId || 'model-controls');
+    if (controls) {
+      controls.innerHTML = '';
+      if (data.bias) {
+        const biasRow = document.createElement('div');
+        biasRow.className = 'model-bias';
+        const biasLede = document.createElement('span');
+        biasLede.className = 'model-bias-lede';
+        biasLede.textContent = 'When multiple options exist, should Lemonseed select smarter or faster models?';
+        biasRow.appendChild(biasLede);
+        const actions = document.createElement('span');
+        actions.className = 'model-bias-actions';
+        for (const opt of [
+          { id: 'smart', icon: '\uD83E\uDDE0', label: 'Smart' },
+          { id: 'fast', icon: '\uD83D\uDC07', label: 'Fast' },
+        ]) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'model-bias-btn'
+            + (data.bias === opt.id ? ' active' : '');
+          btn.dataset.bias = opt.id;
+          btn.textContent = opt.icon + ' ' + opt.label
+            + (opt.id === 'fast' ? ' \u00b7 quickest replies' : ' \u00b7 best quality');
+          btn.addEventListener('click', function () { onBiasClick(opt.id); });
+          actions.appendChild(btn);
+        }
+        biasRow.appendChild(actions);
+        controls.appendChild(biasRow);
+      }
+      const dlHead = document.createElement('div');
+      dlHead.className = 'model-dl-head';
+      dlHead.setAttribute('aria-hidden', 'true');
+      dlHead.innerHTML = '<div>download<br>status</div>';
+      controls.appendChild(dlHead);
+    }
     // While any pull is in flight the offer would read as "change course
     // mid-download" — hide it until the engine settles again.
     const downloadBusy =
@@ -4121,6 +4236,8 @@ function createModelPicker(opts) {
         name: name, desc: desc, flag: family.flag,
         score: (family.best_fit || {}).score,
         sizeGb: (family.best_fit || {}).weights_gb,
+        variants: family.variants,
+        note: fitNote((family.best_fit || {}).fit),
         selected: !!family.selected, loaded: !!family.loaded, fits: !!family.fits,
         update: !downloadBusy ? family.update : null,
         showUpdateName: !!opts.showUpdateName,
@@ -4134,6 +4251,26 @@ function createModelPicker(opts) {
       if (built.updatePanel) {
         built.updatePanel.dataset.forFamily = family.id;
         el.appendChild(built.updatePanel);
+      }
+    }
+    // Info for nerds: the technical detail behind the served model, one
+    // disclosure at the very bottom of the panel, under the legend.
+    const nerd = nerdLines(data.plan);
+    if (nerd) {
+      const box = document.createElement('details');
+      box.className = 'model-nerd';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Info for nerds';
+      const pre = document.createElement('pre');
+      pre.textContent = nerd.join('\n');
+      box.appendChild(summary);
+      box.appendChild(pre);
+      const mount = document.getElementById(opts.nerdId || 'model-nerd');
+      if (mount) {
+        mount.innerHTML = '';
+        mount.appendChild(box);
+      } else {
+        el.appendChild(box);
       }
     }
     applyStates(data.plan, data.download || {});
@@ -4178,7 +4315,25 @@ function createModelPicker(opts) {
       }
     }
     const body = { family: familyId };
-    if (modelId) body.model_id = modelId;
+    if (modelId) {
+      body.model_id = modelId;
+    } else {
+      // Row click into a family whose preferred variant is NOT on disk while
+      // its other variant IS: ask before starting a pull. "Stay on Smart"
+      // flips the preference to what is downloaded and still switches the
+      // family (the re-plan then picks that downloaded variant).
+      const fam = ((lastData || {}).families || []).find(function (f) {
+        return f.id === familyId;
+      });
+      if (fam) {
+        const bias = (lastData && lastData.bias) || 'smart';
+        const verdict = await askVariantDownload(fam, bias);
+        if (verdict === 'download') body.model_id = fam.variants[bias].id;
+        else if (verdict === 'stay') {
+          await setBias(bias === 'fast' ? 'smart' : 'fast');
+        }
+      }
+    }
     let res = null;
     try {
       res = await portalFetch('/_lemonseed/api/models', {
@@ -4201,8 +4356,81 @@ function createModelPicker(opts) {
     if (opts.onAccepted) opts.onAccepted();
   }
 
+  async function setBias(bias, modelId) {
+    const body = modelId ? { bias: bias, family: chosenFamily(), model_id: modelId }
+                         : { bias: bias };
+    let res = null;
+    try {
+      res = await portalFetch('/_lemonseed/api/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch (_err) {}
+    if (!res || !res.ok) {
+      if (opts.onRefused) await opts.onRefused(res);
+      return;
+    }
+    await load();
+  }
+
+  // The family whose model is currently served, from the last plan we saw.
+  function chosenFamily() {
+    const sel = ((lastData || {}).plan || {}).selection;
+    return sel ? String(sel.family || '') : '';
+  }
+
+  // Ask before a preference/switch starts a pull of the preferred variant.
+  // Resolves 'download' | 'stay' | 'go' — 'go' means no prompt was needed.
+  // Declining ("Stay on Smart") is not merely dismissive: it FLIPS the
+  // preference to what is already downloaded, so later re-plans agree.
+  function askVariantDownload(fam, bias) {
+    const target = (fam.variants || {})[bias];
+    if (!target || target.downloaded) return Promise.resolve('go');
+    const other = bias === 'fast' ? 'smart' : 'fast';
+    const alt = (fam.variants || {})[other];
+    if (!alt || !alt.downloaded) return Promise.resolve('go');
+    const gb = Number(target.weights_gb || 0).toFixed(1);
+    return dialogConfirm(
+      'Switch to ' + (target.display_name || target.name) + '?',
+      'Your ' + bias + ' preference needs a new download (~' + gb
+        + ' GB). Your current model keeps serving until it finishes.',
+      {
+        confirmLabel: 'Download and switch',
+        cancelLabel: 'Stay on '
+          + other.charAt(0).toUpperCase() + other.slice(1),
+      }
+    ).then(function (go) { return go ? 'download' : 'stay'; });
+  }
+
+  function onBiasClick(bias) {
+    // Server truth first: switching to a variant that is already downloaded
+    // (or where nothing needs to change) just re-plans. Only a target that
+    // would start a NEW download asks — once, right here.
+    const famId = chosenFamily();
+    const fam = ((lastData || {}).families || []).find(function (f) {
+      return f.id === famId;
+    });
+    if (!fam || !fam.selected) { setBias(bias); return; }
+    const target = (fam.variants || {})[bias];
+    const serving = ((lastData.plan || {}).selection || {});
+    if (!target || target.downloaded || target.name === serving.name) {
+      setBias(bias);
+      return;
+    }
+    askVariantDownload(fam, bias).then(function (verdict) {
+      if (verdict === 'download' && fam.id) setBias(bias, target.id);
+      else if (verdict === 'stay') setBias(bias === 'fast' ? 'smart' : 'fast');
+      // 'go': no consent needed — store the preference. Whether weights
+      // move is then the planner's call (sticky hold), not ours: a bias
+      // toggle must never start a pull on its own.
+      else setBias(bias);
+    });
+  }
+
   api.load = load;
   api.choose = choose;
+  api.setBias = setBias;
   api.applyStates = applyStates;
   return api;
 }
@@ -6288,8 +6516,12 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_model_choice_post(self, raw: bytes) -> None:
         """POST /_lemonseed/api/models — record the user's model family choice (admin).
 
-        Body: {"family": "qwen"} | {"family": "auto"}. Persisted on user-data,
-        then the chat worker re-plans and pulls/loads the new model.
+        Body: {"family": "qwen"} | {"family": "auto"} | {"bias": "fast"}. A
+        bias-only body re-plans under the new fast/smart preference without
+        touching the family/model pin; a family body may carry a "bias" too
+        (download-and-switch flips the preference while pinning the variant).
+        Persisted on user-data, then the chat worker re-plans and pulls/loads
+        the new model.
         """
         if not self._require_admin():
             return
@@ -6300,6 +6532,18 @@ class Handler(BaseHTTPRequestHandler):
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
             self._json(400, {"error": "bad request"})
             return
+
+        # M10: bias-only updates skip family validation entirely.
+        bias = data.get("bias")
+        if isinstance(bias, str) and bias and not data.get("family"):
+            if bias not in ("smart", "fast"):
+                self._json(400, {"error": f"unknown bias: {bias}"})
+                return
+            saved = catalog.update_bias(bias)
+            chat_ready.ensure_chat_worker()
+            self._json(200, {"state": "ok", "choice": saved})
+            return
+
         family = str(data.get("family", "")).strip()
         catalog_ = catalog.load_catalog()
         known = {
@@ -6322,7 +6566,14 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     self._json(400, {"error": f"unknown model: {model_id}"})
                     return
-        saved = catalog.write_model_choice(family, model_id)
+        # An explicit bias rides along when the client sends one (the picker's
+        # download-and-switch dialog flips the preference and pins the variant
+        # in a single call); anything else keeps the current preference.
+        new_bias = data.get("bias")
+        saved = catalog.write_model_choice(
+            family, model_id,
+            bias=new_bias if isinstance(new_bias, str) else catalog.current_bias(),
+        )
         # A new choice invalidates any prior give-up decision for the old model
         # and cancels an in-flight download so the user doesn't wait for a
         # model they no longer want.
@@ -6915,23 +7166,40 @@ class Handler(BaseHTTPRequestHandler):
             report = hardware.collect_hardware()
             hardware.persist_hardware(report)
             chat_state = chat_ready.chat_snapshot()
-            # The picker's third state: which family (if any) actually has its
-            # weights resident in lemond right now — distinct from the choice,
-            # which is recorded long before the engine gets around to loading.
+            # M10 phase 3: fold lemond's usage log into measured t/s (cached;
+            # background thread, never blocks the picker).
+            calibration.ensure_ingest_worker()
             loaded_model = (
                 str(chat_state.get("model_id") or "")
                 if chat_state.get("state") == "ready"
                 else ""
             )
+            # The picker's plan must agree with what chat_ready will actually
+            # serve — same sticky resolution. The served context is stamped
+            # here with the SAME math chat_ready loads with (M10 tiers): a
+            # family-default 16384 in the catalog must never read as the real
+            # window (BM round: nerd box showed 16384 while lemond said 128k).
+            picker_plan = plan_model(report, loaded_model=loaded_model or None)
+            picker_sel = picker_plan.get("selection")
+            if isinstance(picker_sel, dict) and picker_sel:
+                try:
+                    picker_sel["serve_ctx_size"] = int(
+                        catalog.load_options_for(dict(picker_sel), report)[
+                            "ctx_size"
+                        ]
+                    )
+                except Exception as exc:  # noqa: BLE001 — display only
+                    print(f"picker ctx stamp: {exc}", flush=True)
             self._json(
                 200,
                 {
+                    # M10: active fast/smart bias drives the toggle above the
+                    # cards and re-plans on change.
+                    "bias": catalog.current_bias(),
                     "families": catalog.families_view(
                         report, loaded_model=loaded_model or None
                     ),
-                    # The picker's plan must agree with what chat_ready will
-                    # actually serve — same sticky resolution.
-                    "plan": plan_model(report, loaded_model=loaded_model or None),
+                    "plan": picker_plan,
                     # Real pull progress (P5.2): the picker renders this as a
                     # live status row instead of the shell's Net bar.
                     "download": {

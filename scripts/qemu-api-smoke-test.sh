@@ -39,6 +39,12 @@ VIRTFS_DIR="${QEMU_OWUI_VIRTFS:-${ROOT}/out/qemu-owui-virtfs}"
 # persistent userdata disk after the first (cold) run.
 E2E_CHAT="${QEMU_E2E_CHAT:-0}"
 
+# The SSH identity must be client-usable: a fresh checkout/worktree
+# materializes the private key world-readable (0664), and ssh then refuses to
+# load it ("bad permissions") — every auth attempt offers no key at all and
+# the smoke dies at "smoke SSH never came up".
+chmod 600 "${ROOT}/keys/qemu/smoke-ssh-ed25519"
+
 cleanup() {
   cleanup_server
   if [[ "${KEEP_VM:-0}" == "1" && -f "${PIDFILE}" ]]; then

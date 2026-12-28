@@ -29,6 +29,19 @@ We expect to start with 2-3 declared module types, but we reserve the right to a
 
 *Open question: should additional LLMs outside of the Lemonseed base catalog be offered as Modules? Or should we build a separate system for our expanded "LLM Catalog"?*
 
+## Per-user activation
+
+Modules declare their activation mode in the manifest:
+
+| `activation` | Meaning |
+| --- | --- |
+| `global` *(default)* | Installed appliance-wide; available to every Lemonseed user. |
+| `per-user` | Provisioned only for users explicitly activated in the CP (e.g. a selectively enabled app such as Hermes). |
+
+For per-user modules, the CP owns a **user × module activation matrix** and enforces it centrally — modules do not implement their own per-user enable logic. Activation UX starts module-centric: the modules pane lists which users have the module activated ("who has this activated?"); a user-centric roll-up in the user edit dialog can follow from the same matrix.
+
+Per-user modules treat activation state as lifecycle input: provisioning happens on activate, access revocation on deactivate, and per-user data removal on user delete (see hooks below).
+
 ## Requirements
 
 This is an (incomplete) list of requirements for the module specification and implementation. We will add more requirements to this list as we discover gaps in our implementation.
@@ -38,18 +51,23 @@ This is an (incomplete) list of requirements for the module specification and im
 1. Modules must declare one or more owners (as github user IDs? GH issue targets?) so that we can contact owners / assign GH issues when problems arise
 1. Modules may also provide a logo image, plain text description, and link to homepage
 1. Modules must declare a module type (see above)
+1. Modules must declare an activation mode (`global` default, or `per-user`; see Per-user activation)
 1. Modules may declare a lemonseed CP control panel element to enable users to configure parameters for the module; any settings exposed will be passed into the module via environment variables.
 1. Modules must declare a spec version. **The spec itself is currently 0.1 ALPHA (see the banner above): breaking changes are allowed without shims while everything is in-repo.** When the spec is declared GA, it becomes v1 and breaking changes introduce v2 while maintaining backward compatibility with v1-based modules.
 1. Module definitions must be revision controlled in the Lemonseed github; we will not support external module catalogs (at least for now). Module contents should be hosted externally. We should define one file per module, which can be built into a single catalog using a simple script to merge all modules (plus integrity checks, etc).
 1. Modules must be sandboxed on the Lemonseed appliance via Docker containers. Modules may request elevated capabilities but may *not* access the `docker.sock` endpoint.
+1. Modules should run **upstream official container images**, pinned to an explicit version tag, adapting them through configuration/environment and read-only bind mounts rather than repackaging. Repackaging is the exception, not a hard rule: a module that ships a derived image must document why.
 1. Modules may declare dependencies on core system offerings (e.g. a given module needs Valkey) or other modules (e.g. a given Application module needs an MCP module to be installed). Models may also declare dependencies on specific AI capabilities (e.g. Stable Diffusion) or LLM model families (e.g. Gemma).
 1. Modules may include scripts with execution hooks to enable specific actions to take place on the base Lemonseed (scripts do not run inside the Docker container). Initial script hooks should include:
    * Module install
    * Module remove
    * Module start
    * Module stop
-   * User CRUD event
-1. If modules depend on the system Postgres or Valkey, they must provide schema and other parameters to define the database that will be created for them. Lemonseed will then provide the URI and credentials to the database as environment variables to the module docker comtainer.
+   * User activate — per-user modules provision the user's resources here (accounts, keys, schemas)
+   * User deactivate — revoke access; keep data until deletion
+   * User delete — remove all module-owned data for that user
+1. If modules depend on the system Postgres or Valkey, they must provide schema and other parameters to define the database that will be created for them. Lemonseed will then provide the URI and credentials to the database as environment variables to the module Docker container.
+1. Schemas a module creates inside its database are namespaced by the module: every schema name begins with `{{module-id}}_`. What follows is up to the module owner's own strategy (e.g. per-user schemas `<module-id>_user_<slug>`), keeping modules from colliding on shared Postgres.
 1. Modules may require 2+ Docker containers by specifying a `docker-compose.yml` service fragment, which Lemonseed will integrate and manage **(this can be backlogged until we need it)**
 1. Modules must declare any outbound connections or external "cloud" dependencies they have; for example a GMail module would declare a cloud dependency on Google Mail. *Should we require outbound ACLs to be declared for all modules?*
 1. Modules must provide a basic test harness that does not have external dependencies to enable Lemonseed to test all modules against new Lemonseed releases.

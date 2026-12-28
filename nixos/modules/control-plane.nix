@@ -14,6 +14,24 @@ let
   # updater the CLI and the weekly timer use (packaged once, see packages/).
   lemonseedUpdate = import ../packages/lemonseed-update.nix { inherit pkgs lib; };
 
+  # M10 MODEL-SPEED-BIAS: measured RAM bandwidth for the spill-speed gate.
+  # No bundled tool exposes bus width or channel topology, so we measure —
+  # a stream-copy probe over a working set >> LLC (control-plane/
+  # ram_bw_probe.c). On PATH as lemonseed-ram-bw; hardware.py runs it once
+  # per boot and caches the result like the GPU inventory.
+  ramBwProbe = pkgs.stdenv.mkDerivation {
+    name = "lemonseed-ram-bw";
+    nativeBuildInputs = [ pkgs.gcc ];
+    dontUnpack = true;
+    dontConfigure = true;
+    buildPhase = ''
+      cc -O2 -pthread -o lemonseed-ram-bw ${cpSrc}/ram_bw_probe.c
+    '';
+    installPhase = ''
+      install -Dm755 lemonseed-ram-bw $out/bin/lemonseed-ram-bw
+    '';
+  };
+
   # M9 P2: the merged module catalog is a build artifact, not a checked-in
   # file. The merge step is the one place that validates every spec, so it
   # runs at build time with the strict reader — one invalid module fails the
@@ -30,7 +48,8 @@ let
 
   cpRoot = pkgs.runCommand "lemonseed-control-plane-src" { } ''
     mkdir -p "$out/catalog" "$out/static/brand"
-    cp ${cpSrc}/stub.py ${cpSrc}/hardware.py ${cpSrc}/catalog.py ${cpSrc}/chat_ready.py \
+    cp ${cpSrc}/stub.py ${cpSrc}/hardware.py ${cpSrc}/budgets.py ${cpSrc}/catalog.py ${cpSrc}/chat_ready.py \
+       ${cpSrc}/calibration.py \
        ${cpSrc}/db.py ${cpSrc}/data_services.py ${cpSrc}/modules.py ${cpSrc}/auth.py \
        ${cpSrc}/sessions.py ${cpSrc}/srp.py ${cpSrc}/audit.py ${cpSrc}/usermgmt.py \
        ${cpSrc}/model_store.py ${cpSrc}/lemond_client.py ${cpSrc}/updates.py \
@@ -83,6 +102,10 @@ let
       pkgs.iproute2
       pkgs.util-linux
       pkgs.pciutils
+      # DIMM topology for the Info-for-Nerds box and calibration notes
+      # (hardware.py falls back gracefully when it is absent).
+      pkgs.lshw
+      ramBwProbe
       lemonadePackage
       lemonseedUpdate
     ]

@@ -124,6 +124,9 @@ in
   # never to passwordless root. The CP also applies the same hash to
   # /etc/shadow directly on adoption so boot 1's console works without a
   # second activation.
+  # Priority note: strong enough to beat plain defaults, but NOT mkForce —
+  # the QEMU smoke profile must be able to replace it (an empty root password
+  # there; a missing file here would lock the account and break sshd).
   users.users.root.hashedPasswordFile =
-    lib.mkForce "/var/lib/lemonseed/root-password-hash";
+    lib.mkOverride 900 "/var/lib/lemonseed/root-password-hash";
 }

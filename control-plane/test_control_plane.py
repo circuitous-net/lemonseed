@@ -43,6 +43,7 @@ if "APPLIANCE_CP_PORT" not in os.environ:
 
 import audit  # noqa: E402
 import auth  # noqa: E402
+import budgets  # noqa: E402
 import catalog  # noqa: E402
 import chat_ready  # noqa: E402
 import hardware  # noqa: E402
@@ -165,12 +166,13 @@ class CatalogTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_selects_largest_listed_match_for_default_family(self) -> None:
-        # lemond fit-filters the listing (D43: it owns will-it-fit), so the
-        # planner's job is the largest family match on offer — Gemma 31B here.
+        # M10: on a small box (6 GB / 8 GB) the planner serves the best
+        # USABLE match, not blindly the largest — Gemma 31B cannot hold the
+        # floor context here, so the plan falls to what fits.
         plan = catalog.plan_model(_cuda_hw(), entries=_discovery_fixture())
         self.assertEqual(plan["state"], "selected")
         self.assertEqual(plan["family"], "gemma")
-        self.assertEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
+        self.assertNotEqual(plan["selection"]["name"], "Gemma-4-31B-it-GGUF")
 
     def test_version_floor_excludes_bigger_but_too_old_models(self) -> None:
         # Qwen2.5 30B is the largest Qwen listed; the family floor (version ≥ 3)
@@ -217,12 +219,13 @@ class CatalogTests(unittest.TestCase):
 
     def test_stale_explicit_choice_falls_back_to_family_best(self) -> None:
         # A chosen model lemond no longer lists (upstream refreshed it away)
-        # degrades to the family's current best, not to a hard failure.
+        # degrades to the family's best USABLE match, not a hard failure —
+        # and on a 12 GB box that is the 4B, not the un-servable 27B dense.
         hw = _cuda_hw(vram=12.0, ram=32.0)
         catalog.write_model_choice("qwen", "Qwen3.5-9B-GGUF")
         entries = [e for e in _discovery_fixture() if e["name"] != "Qwen3.5-9B-GGUF"]
         plan = catalog.plan_model(hw, entries=entries)
-        self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
+        self.assertEqual(plan["selection"]["name"], "Qwen3.5-4B-GGUF")
 
     def test_chosen_family_without_offer_falls_back(self) -> None:
         # nemotron is configured but lemond lists nothing for it on this box;
@@ -431,6 +434,39 @@ class ModelPickerTests(unittest.TestCase):
         by_id = {f["id"]: f for f in families}
         self.assertEqual((by_id["qwen"]["update"] or {}).get("model_id"), "Qwen4-35B-A3B-GGUF")
 
+    def test_family_update_offer_respects_bias_and_downloaded(self) -> None:
+        # BM round, Gemma: a Fast user with BOTH variants downloaded must not
+        # be offered the Dense 31B (catalog order) as a "new model".
+        fit_fast = {"placement": "resident", "usable": True,
+                    "conservative_tps": 80.0, "weight_reads_per_token_gb": 2.1}
+        fit_dense = {"placement": "spilled", "usable": True,
+                     "conservative_tps": 5.0, "weight_reads_per_token_gb": 18.8}
+        both = [
+            {"name": "Gemma-4-31B-it-GGUF", "raw_id": "g31",
+             "score": 65.0, "display_name": "Gemma 4 31B",
+             "weights_gb": 18.2, "downloaded": True, "fit": dict(fit_dense)},
+            {"name": "Gemma-4-26B-A4B-it-GGUF", "raw_id": "g26",
+             "score": 62.0, "display_name": "Gemma 4 26B A4B",
+             "weights_gb": 14.0, "downloaded": True, "fit": dict(fit_fast)},
+        ]
+        with mock.patch.object(catalog, "current_bias", return_value="fast"):
+            # Effective pick under Fast is the MoE — already served and
+            # downloaded: no offer, even though Dense scores higher.
+            self.assertIsNone(
+                catalog.family_update_offer("gemma", both, "Gemma-4-26B-A4B-it-GGUF"))
+        with mock.patch.object(catalog, "current_bias", return_value="smart"):
+            # Smart clicked on a family whose upgrade is NOT downloaded:
+            # offer it.
+            undl = [dict(m, downloaded=False) for m in both]
+            self.assertIsNone(
+                catalog.family_update_offer("gemma", undl, "Gemma-4-31B-it-GGUF"))
+            fresh = [dict(undl[0]), dict(undl[1], name="Gemma-5-31B-it-GGUF",
+                                         raw_id="g5", score=68.0,
+                                         display_name="Gemma 5 31B")]
+            offer = catalog.family_update_offer(
+                "gemma", fresh, "Gemma-4-26B-A4B-it-GGUF")
+        self.assertIsNone(offer)  # a Fast user is never offered the Dense
+
     def test_family_update_offer_needs_a_scored_baseline(self) -> None:
         # The served model left the snapshot (or predates scoring): no honest
         # claim of improvement, so no offer — even though best is scored.
@@ -449,21 +485,25 @@ class ModelPickerTests(unittest.TestCase):
         self.assertIsNone(by_id["qwen"]["update"])
 
     def test_family_update_offer_edges(self) -> None:
-        # Pure-function edges: identical selection, integer deltas.
+        # Pure-function edges: identical selection, integer deltas. Rows carry
+        # minimal fits — the offer resolves through the same variant ranking
+        # as the picker (and must respect the user's bias).
+        fit = {"placement": "resident", "usable": True,
+               "conservative_tps": 30.0, "weight_reads_per_token_gb": 8.0}
         models = [
             {"name": "A-1B", "raw_id": "a1b", "score": 69.0,
-             "display_name": "A 1B", "weights_gb": 4.0},
+             "display_name": "A 1B", "weights_gb": 4.0, "fit": dict(fit)},
             {"name": "A-2B", "raw_id": "a2b", "score": None,
-             "display_name": "A 2B", "weights_gb": 8.0},
+             "display_name": "A 2B", "weights_gb": 8.0, "fit": dict(fit)},
         ]
         self.assertIsNone(catalog.family_update_offer("f", models, "A-1B"))
         offer = catalog.family_update_offer(
             "f",
             [
                 {"name": "A-2B", "raw_id": "a2b", "score": 71.0,
-                 "display_name": "A 2B", "weights_gb": 8.0},
+                 "display_name": "A 2B", "weights_gb": 8.0, "fit": dict(fit)},
                 {"name": "A-1B", "raw_id": "a1b", "score": 69.0,
-                 "display_name": "A 1B", "weights_gb": 4.0},
+                 "display_name": "A 1B", "weights_gb": 4.0, "fit": dict(fit)},
             ],
             "A-1B",
         )
@@ -511,7 +551,30 @@ class ModelPickerTests(unittest.TestCase):
             plan = catalog.plan_model(hw)
         self.assertEqual(plan["selection"]["name"], "Qwen3.8-27B-GGUF")
         self.assertIn("Holding Qwen3.8 27B", plan["reason"])
-        self.assertIn("available as an update", plan["reason"])
+        # M10: the hold note now says what a switch would cost (a download),
+        # pointing at the picker list rather than an "update".
+        self.assertIn("needs a download", plan["reason"])
+
+    def test_update_offer_before_first_load_of_downloaded_model(self) -> None:
+        # BM round: Qwen3.8 downloaded, nothing ever loaded, user clicks the
+        # family — the planner serves the downloaded weights (consent rule),
+        # and the picker must ALREADY be showing the update offer. The old
+        # baseline (pin or resident only) meant no hint existed anywhere
+        # between "download finished" and "first load".
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen")
+        with (
+            mock.patch.object(catalog, "load_scores", return_value=self._qwen_scores()),
+            mock.patch.object(
+                catalog,
+                "discover_models",
+                return_value=self._bumped_entries(qwen38_downloaded=True, qwen4_downloaded=False),
+            ),
+        ):
+            families = catalog.families_view(hw)
+        qwen = next(f for f in families if f["id"] == "qwen")
+        self.assertIsNotNone(qwen["update"])
+        self.assertEqual(qwen["update"]["model_id"], "Qwen4-35B-A3B-GGUF")
 
     def test_plan_prefers_resident_over_other_downloaded(self) -> None:
         # Several downloaded weights: serve what lemond is already holding
@@ -807,7 +870,8 @@ class ChatReadyTests(unittest.TestCase):
         for patch in self._http_patches:
             patch.start()
 
-    def _fake_load(self, model_id: str, backend: Any = None, ctx_size: Any = None) -> tuple[bool, str]:
+    def _fake_load(self, model_id: str, backend: Any = None, ctx_size: Any = None,
+                   llamacpp_args: Any = None) -> tuple[bool, str]:
         self.http_calls.append(("load", model_id, backend, ctx_size))
         return True, ""
 
@@ -1137,7 +1201,9 @@ class ChatReadyTests(unittest.TestCase):
         loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
         self.assertTrue(loads)
         self.assertEqual(loads[-1][2], "cuda")     # the planner's backend choice
-        self.assertEqual(loads[-1][3], 16384)      # the filter's ctx override
+        # M10 context tiers: every load now carries at least the appliance
+        # floor — a family override below it is raised, never lowered.
+        self.assertGreaterEqual(loads[-1][3], budgets.CTX_FLOOR_TOKENS)
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_model_is_downloaded", return_value=True)
@@ -1147,7 +1213,7 @@ class ChatReadyTests(unittest.TestCase):
     @mock.patch.object(chat_ready, "plan_model")
     @mock.patch.object(chat_ready, "collect_hardware")
     @mock.patch.object(chat_ready, "persist_hardware")
-    def test_a_model_without_ctx_size_keeps_lemonds_default(
+    def test_a_model_without_ctx_size_gets_the_context_floor(
         self,
         _persist: mock.Mock,
         collect: mock.Mock,
@@ -1158,8 +1224,8 @@ class ChatReadyTests(unittest.TestCase):
         on_disk: mock.Mock,
         _choice: mock.Mock,
     ) -> None:
-        """Entries that do not size a context keep upstream's default load —
-        sizing every model is a measured, per-model decision, not a blanket."""
+        """Entries that do not size a context get the M10 appliance floor —
+        lemond's auto-tune default (4096) can no longer happen."""
         collect.return_value = _cuda_hw()
         model_id = "Gemma-4-E2B-it-GGUF"
         plan.return_value = {
@@ -1181,7 +1247,8 @@ class ChatReadyTests(unittest.TestCase):
         self.assertEqual(result["state"], "ready", result.get("error"))
         loads = [c for c in self.http_calls if c[0] == "load" and c[1] == model_id]
         self.assertTrue(loads)
-        self.assertIsNone(loads[-1][3])  # no ctx_size → lemond's default window
+        # No family override → the floor window ships, not lemond's default.
+        self.assertEqual(loads[-1][3], budgets.CTX_FLOOR_TOKENS)
 
     @mock.patch.object(catalog, "choice_exists", return_value=True)
     @mock.patch.object(chat_ready, "_verify_completion", return_value=(True, "ok"))
@@ -1218,7 +1285,8 @@ class ChatReadyTests(unittest.TestCase):
 
         original_load = self._fake_load
 
-        def _load_probe(model_id: str, backend: Any = None, ctx_size: Any = None):
+        def _load_probe(model_id: str, backend: Any = None, ctx_size: Any = None,
+                        llamacpp_args: Any = None):
             load_phases.append(chat_ready._prepare_phase)
             return original_load(model_id, backend, ctx_size)
 
@@ -1394,7 +1462,8 @@ class ChatReadyTests(unittest.TestCase):
         repaired = {"done": False}
         http_calls: list[tuple] = []
 
-        def _load(model_id: str, backend: Any = None, ctx_size: Any = None):
+        def _load(model_id: str, backend: Any = None, ctx_size: Any = None,
+              llamacpp_args: Any = None):
             http_calls.append(("load", model_id, backend, ctx_size))
             if not repaired["done"]:
                 return False, "truncated snapshot"
@@ -1636,13 +1705,14 @@ class ChatReadyTests(unittest.TestCase):
             "selection": {"id": model_id, "display_name": "Qwen3.6 27B"},
         }
         # lemond load fails (e.g. unknown model architecture); pull succeeds.
-        def _failing_load(model_id: str, backend: Any = None, ctx_size: Any = None):
+        def _failing_load(model_id: str, backend: Any = None, ctx_size: Any = None,
+                          llamacpp_args: Any = None):
             return False, "unknown model architecture: 'eagle3'"
 
         loads = {"n": 0}
         counting_load = mock.patch.object(
             chat_ready, "_lemonade_load",
-            side_effect=lambda m, backend=None, ctx_size=None:
+            side_effect=lambda m, backend=None, ctx_size=None, llamacpp_args=None:
                 (loads.__setitem__("n", loads["n"] + 1), _failing_load(m, backend, ctx_size))[1],
         )
         with counting_load:
@@ -2459,7 +2529,7 @@ class StubHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         data = json.loads(body.decode())
         self.assertEqual(data["choice"]["family"], "qwen")
-        write.assert_called_once_with("qwen", None)
+        write.assert_called_once_with("qwen", None, bias="smart")
         worker.assert_called_once()
 
     @mock.patch.object(catalog, "write_model_choice")
@@ -2479,7 +2549,7 @@ class StubHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         data = json.loads(body.decode())
         self.assertEqual(data["choice"]["model_id"], "Gemma-4-12B-it-GGUF")
-        write.assert_called_once_with("gemma", "Gemma-4-12B-it-GGUF")
+        write.assert_called_once_with("gemma", "Gemma-4-12B-it-GGUF", bias="smart")
         worker.assert_called_once()
 
     @mock.patch.object(catalog, "write_model_choice")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -11,6 +12,8 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 from urllib.request import Request, urlopen
+
+import budgets
 
 LEMOND_ENV_FILE = Path("/var/lib/lemonseed/lemonade/lemond.env")
 HARDWARE_CACHE = Path("/run/appliance/hardware.json")
@@ -43,6 +46,24 @@ def lemonade_api_key() -> str:
         if line.startswith("LEMONADE_API_KEY="):
             return line.removeprefix("LEMONADE_API_KEY=")
     return ""
+
+
+def lemonade_admin_api_key() -> str:
+    """The lemond ADMIN key, falling back to the regular one.
+
+    lemond gates mutating endpoints — /v1/load with explicit backend
+    arguments (the M10 context tiers always send -ctk/-ctv) among them — on
+    admin authorization. Images provision both keys in lemond.env; older
+    ones only carry the plain key, which keeps working for everything the
+    control plane did before M10.
+    """
+    raw = _read_text(LEMOND_ENV_FILE)
+    if not raw:
+        return ""
+    for line in raw.splitlines():
+        if line.startswith("LEMONADE_ADMIN_API_KEY="):
+            return line.removeprefix("LEMONADE_ADMIN_API_KEY=")
+    return lemonade_api_key()
 
 
 def _lemond_get(path: str, timeout: float = 3.0) -> Optional[dict[str, Any]]:
@@ -316,6 +337,12 @@ def _collect_hardware_uncached() -> dict[str, Any]:
         "ram_gb": _mem_total_gb(),
         "gpus": gpus,
         "models_storage": _disk_free(MODELS_DIR),
+        # M10 fit/speed inputs (MODEL-SPEED-BIAS): measured RAM bandwidth and
+        # DIMM facts ride in the persisted report so /run/appliance/
+        # hardware.json is the one place downstream math reads. Both are
+        # boot-cached inside budgets.py — cheap to call every refresh.
+        "memory_bandwidth_gbs": budgets.ram_bandwidth_gbs(),
+        "memory_modules": budgets.memory_modules(),
         "lemond": lemond,
     }
 
@@ -323,7 +350,11 @@ def _collect_hardware_uncached() -> dict[str, Any]:
 def persist_hardware(report: dict[str, Any]) -> None:
     try:
         HARDWARE_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = HARDWARE_CACHE.with_suffix(".tmp")
+        # A unique temp name per call: two threads can legitimately persist
+        # concurrently (the chat worker and an /api/hardware GET), and a
+        # shared .tmp name turns that into rename races — one thread's
+        # replace() wins, the other fails with ENOENT on its vanished tmp.
+        tmp = HARDWARE_CACHE.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         tmp.replace(HARDWARE_CACHE)
     except OSError as exc:

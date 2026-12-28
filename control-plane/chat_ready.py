@@ -45,6 +45,19 @@ _prepare_lock = threading.Lock()
 _worker: Optional[threading.Thread] = None
 _state_lock = threading.Lock()
 
+# A verified-ready model is NOT re-verified on every UI poll: the chat status
+# endpoint kicks a prepare pass each time, and without this gate every ~2 s
+# produced a full verify completion (a real 1-token LLM turn) forever. While
+# the snapshot says ready we only re-check this often; anything else
+# (choice change, lemond restart, download state) re-kicks immediately.
+_READY_REVERIFY_SECS = 300.0
+_last_ready_pass: float = 0.0
+
+
+def _stamp_ready() -> None:
+    global _last_ready_pass
+    _last_ready_pass = time.monotonic()
+
 # Consecutive load/verify failures for the SAME model before we stop retrying.
 # lemond's backend watchdog restarts a crashing llamacpp process forever; without
 # this cap the CP would re-verify and re-queue the same model in a tight loop.
@@ -350,7 +363,13 @@ def _user_choice_active(hardware: dict[str, Any], model_id: str) -> bool:
     family = str(choice.get("family") or "auto")
     model = choice.get("model_id")
     if isinstance(model, str) and model:
-        return model == model_id
+        # M10: a Smart/Fast switch may legitimately serve a DIFFERENT
+        # variant of the pinned family (both downloaded ⇒ silent auto-switch).
+        # The pin survives as long as the served model belongs to it.
+        try:
+            return catalog.same_family(model, model_id)
+        except Exception:  # noqa: BLE001 — fall back to exact compare
+            return model == model_id
     if family and family != "auto":
         try:
             plan = plan_model(hardware)
@@ -508,14 +527,34 @@ def _was_pull_cancelled() -> bool:
     return _pull_cancelled.is_set()
 
 
-def _lemonade_load(model_id: str, backend: str, ctx_size: Any) -> tuple[bool, str]:
+def _lemonade_load(
+    model_id: str,
+    backend: str,
+    ctx_size: Any,
+    llamacpp_args: Optional[str] = None,
+) -> tuple[bool, str]:
     """POST /v1/load with the planner's backend and any catalog context size."""
     client = _client_or_raise()
     return client.load_model(
         model_id,
         backend=backend,
         ctx_size=int(ctx_size) if isinstance(ctx_size, int) and ctx_size > 0 else None,
+        llamacpp_args=llamacpp_args,
     )
+
+
+def _load_options(selection: dict[str, Any], hardware: dict[str, Any]) -> dict[str, Any]:
+    """M10 context tiers for this selection (floor window + KV dtypes)."""
+    try:
+        return catalog.load_options_for(dict(selection), hardware)
+    except Exception as exc:  # noqa: BLE001 — never block loading on math
+        print(f"chat-ready: load options fallback ({exc})", flush=True)
+        return {
+            "ctx_size": selection.get("ctx_size"),
+            "llamacpp_args": None,
+            "below_floor": False,
+            "placement": None,
+        }
 
 
 def _lemonade_unload(name: str) -> tuple[bool, str]:
@@ -932,6 +971,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                     plan=plan,
                     href=href,
                 )
+                _stamp_ready()
                 write_chat_ready(payload)
                 return payload
             if not ok:
@@ -1095,8 +1135,29 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
             # deliberately (LFM2.5-1.2B: a native 32k window with tiny KV cost
             # from its hybrid attention) — pass it through so what we chose to
             # ship is what actually serves.
-            ctx_size = selection.get("ctx_size")
-            load_ok, load_detail = _lemonade_load(model_id, load_backend, ctx_size)
+            # M10 context tiers: the offered window (floor, tier-clamped) and
+            # the band's KV cache dtypes ride on every load — never lemond's
+            # auto-tune, which collapses to 4096 when weights exceed VRAM.
+            options = _load_options(selection, hardware)
+            ctx_size = options["ctx_size"]
+            # Stamp what this load actually requests into the plan so
+            # Info-for-nerds reports the SERVED window (the tier math), not
+            # the catalog's legacy 16k family default.
+            selection["serve_ctx_size"] = int(ctx_size) if ctx_size else None
+            selection["serve_kv_args"] = options.get("llamacpp_args")
+            if options.get("below_floor"):
+                print(
+                    f"chat-ready: {model_id} native context is below the "
+                    "appliance floor; serving its trained maximum",
+                    flush=True,
+                )
+            load_ok, load_detail = _lemonade_load(
+                model_id, load_backend, ctx_size, options.get("llamacpp_args")
+            )
+            if load_ok:
+                catalog.write_served(
+                    model_id, ctx_size, catalog.current_bias()
+                )
             if not load_ok and on_disk:
                 # lemond says the weights are on disk but refused to load them
                 # (truncated or corrupted snapshot). One `pull` re-hashes and
@@ -1129,7 +1190,9 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                         raise RuntimeError(f"model repair download failed: {exc}") from exc
                     raise RuntimeError("pull cancelled (model switched)") from None
                 _prepare_phase = "load"
-                load_ok, load_detail = _lemonade_load(model_id, load_backend, ctx_size)
+                load_ok, load_detail = _lemonade_load(
+                    model_id, load_backend, ctx_size, options.get("llamacpp_args")
+                )
             if not load_ok:
                 failures = _record_load_failure(model_id)
                 if failures >= _MAX_VERIFY_FAILURES and not _escalate_lemond_restart(model_id):
@@ -1211,6 +1274,7 @@ def prepare_local_chat(*, force: bool = False) -> dict[str, Any]:
                 plan=plan,
                 href=href,
             )
+            _stamp_ready()
             write_chat_ready(payload)
             return payload
         except Exception as exc:  # noqa: BLE001
@@ -1246,6 +1310,15 @@ def ensure_chat_worker() -> None:
     global _worker
     if not SETUP_COMPLETE_FILE.is_file():
         return
+    # Backoff gate reads OUTSIDE _spawn_lock: chat_snapshot() may re-enter
+    # ensure_chat_worker (stale-ready reconciliation), which would deadlock
+    # on this same lock. Benign race — the worst case is one extra spawn.
+    if (
+        _worker is None
+        and chat_snapshot().get("state") == "ready"
+        and (time.monotonic() - _last_ready_pass) < _READY_REVERIFY_SECS
+    ):
+        return  # verified recently; let the model just serve
     with _spawn_lock:
         if _worker is not None and _worker.is_alive():
             # A just-cancelled worker is about to exit (its pull was killed);
