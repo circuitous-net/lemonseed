@@ -272,7 +272,7 @@ input:focus-visible, select:focus-visible {
   font-size: 0.68rem; line-height: 1.3;
   color: var(--ink-faint); letter-spacing: 0.04em;
   /* The hairline belongs to the emoji columns only — never across the card. */
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line-soft);
   padding-bottom: 2px;
 }
 .model-card:hover { background: rgba(43, 42, 38, 0.05); }
