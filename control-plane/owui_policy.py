@@ -888,10 +888,15 @@ class ModelsHandler:
     # blob is never compared whole — but our defaults must still self-heal:
     # toolIds is what makes chat offer the gateway's tools without a per-chat
     # user toggle (Chat.svelte setDefaults reads model.info.meta.toolIds),
-    # and function_calling "default" keeps resolved external tools in
-    # form_data['tools'] instead of legacy prompt-template routing.
+    # function_calling "default" keeps resolved external tools in
+    # form_data['tools'] instead of legacy prompt-template routing, and
+    # system is the household identity prompt: OWUI 0.14.x strips the global
+    # models.default_params.system before the wire and delivers only the
+    # row-level params.system (rendered with {{USER_NAME}}/{{CURRENT_DATE}}
+    # via prompt_template), so owning it is what puts the prompt in front of
+    # the model — and self-heals rows created before it shipped.
     _OWNED_META_KEYS = {"toolIds"}
-    _OWNED_PARAM_KEYS = {"function_calling"}
+    _OWNED_PARAM_KEYS = {"function_calling", "system"}
 
     def validate(self, mode: str, config: dict[str, Any]) -> dict[str, Any]:
         _require_keys(
