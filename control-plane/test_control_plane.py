@@ -452,21 +452,25 @@ class ModelPickerTests(unittest.TestCase):
         self.assertIsNone(by_id["qwen"]["update"])
 
     def test_family_update_offer_edges(self) -> None:
-        # Pure-function edges: identical selection, integer deltas.
+        # Pure-function edges: identical selection, integer deltas. Rows carry
+        # minimal fits — the offer resolves through the same variant ranking
+        # as the picker (and must respect the user's bias).
+        fit = {"placement": "resident", "usable": True,
+               "conservative_tps": 30.0, "weight_reads_per_token_gb": 8.0}
         models = [
             {"name": "A-1B", "raw_id": "a1b", "score": 69.0,
-             "display_name": "A 1B", "weights_gb": 4.0},
+             "display_name": "A 1B", "weights_gb": 4.0, "fit": dict(fit)},
             {"name": "A-2B", "raw_id": "a2b", "score": None,
-             "display_name": "A 2B", "weights_gb": 8.0},
+             "display_name": "A 2B", "weights_gb": 8.0, "fit": dict(fit)},
         ]
         self.assertIsNone(catalog.family_update_offer("f", models, "A-1B"))
         offer = catalog.family_update_offer(
             "f",
             [
                 {"name": "A-2B", "raw_id": "a2b", "score": 71.0,
-                 "display_name": "A 2B", "weights_gb": 8.0},
+                 "display_name": "A 2B", "weights_gb": 8.0, "fit": dict(fit)},
                 {"name": "A-1B", "raw_id": "a1b", "score": 69.0,
-                 "display_name": "A 1B", "weights_gb": 4.0},
+                 "display_name": "A 1B", "weights_gb": 4.0, "fit": dict(fit)},
             ],
             "A-1B",
         )

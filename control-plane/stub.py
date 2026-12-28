@@ -3973,6 +3973,7 @@ def settings_rail() -> str:
 MODEL_PICKER_SECTION = r"""
 <h2>Large Language Model</h2>
 <p class="lede">AI requires a Large Language Model to power the chat system. Select a model from the list below that best fits your needs.</p>
+<div class="eq-rule" role="separator">=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-</div>
 <div id="model-controls"></div>
 <div id="model-cards" class="model-cards"></div>
 <div class="model-legend">
@@ -4067,8 +4068,10 @@ function makeModelCard(opts) {
   // landing copy never names the new model — users can't read "35B-A3B";
   // the Settings pane opts into showing it.
   if (opts.update) {
+    // The toolkit's callout treatment (the '>' gutter) makes the offer
+    // read as a notice rather than body copy.
     const panel = document.createElement('div');
-    panel.className = 'model-update';
+    panel.className = 'model-update callout';
     let text;
     if (opts.showUpdateName) {
       text = 'New model: ' + opts.update.display_name + '. ';

@@ -649,32 +649,37 @@ def family_update_offer(
     """Offer for a newer, higher-SMART model of the user's chosen family.
 
     ``current_name`` is what the planner serves right now (explicit choice or
-    the resident weights). The offer exists only when lemond's catalog has a
-    strictly better-scoring entry that would be selected instead — never for
-    equal scores, downgrades, or while discovery is offline.
+    the resident weights). The offer exists only when the variant the user's
+    own preference resolves to (BM round: never push a Dense download at a
+    Fast user) has a strictly better-scoring replacement that is NOT already
+    on disk — never for equal scores, downgrades, already-downloaded entries,
+    or while discovery is offline.
     """
-    if not current_name:
+    if not current_name or not models:
         return None
-    best = models[0] if models else None
-    if best is None or best["name"] == current_name:
+    bias = effective_bias(models, current_bias())
+    pick = _variant_pick(models, bias)
+    if pick is None or pick["name"] == current_name:
         return None
+    if pick.get("downloaded"):
+        return None  # already on disk — nothing to offer
     stored = next((m for m in models if m["name"] == current_name), None)
     if stored is None or stored.get("score") is None:
         # The served model left the catalog (or predates scoring): no honest
         # baseline to claim an improvement against.
         return None
-    best_score = best.get("score")
-    if best_score is None or not best_score > stored["score"]:
+    pick_score = pick.get("score")
+    if pick_score is None or not pick_score > stored["score"]:
         return None
-    delta = round(best_score - stored["score"], 1)
+    delta = round(pick_score - stored["score"], 1)
     return {
-        "model_id": str(best["name"]),
+        "model_id": str(pick["name"]),
         # Full name for the Settings page; the landing picker leads with the
         # family instead (users don't read "35B-A3B").
-        "display_name": str(best["display_name"]),
-        "best_score": round(float(best_score)),
+        "display_name": str(pick["display_name"]),
+        "best_score": round(float(pick_score)),
         "score_delta": int(delta) if float(delta).is_integer() else delta,
-        "weights_gb": best.get("weights_gb"),
+        "weights_gb": pick.get("weights_gb"),
     }
 
 

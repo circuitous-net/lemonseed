@@ -757,7 +757,10 @@ input:focus-visible, select:focus-visible {
   width: calc(2 * 1.5em + var(--sp-2)); text-align: center;
   font-size: 0.68rem; line-height: 1.3;
   color: var(--ink-faint); letter-spacing: 0.04em;
-  /* The hairline belongs to the emoji columns only — never across the card. */
+  /* Match the two emoji columns exactly: each cell is 1.5em at the cells'
+     0.9rem font (= 1.35rem), plus the flex gap between them. The hairline
+     belongs to those columns only — never across the card. */
+  width: calc(2 * 1.35rem + var(--sp-2));
   border-bottom: 1px solid var(--line-soft);
   padding-bottom: 2px;
 }
