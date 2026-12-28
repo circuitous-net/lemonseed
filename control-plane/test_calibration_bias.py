@@ -310,6 +310,31 @@ class FastVariantGateTests(unittest.TestCase):
             m["score"] = 69.9 if "Qwen4" in m["name"] else 55.0
         self.assertIsNone(catalog._variant_pick(models, "fast"))
 
+    def test_no_fast_when_resident_without_speed_data(self) -> None:
+        # BM round, real hardware (Strix Halo UMA): resident rows never get a
+        # projected t/s — classify_fit only projects for spilled/CPU-only.
+        # The gate must fall back to bytes-per-token: LFM2 vs LFM2.5 are the
+        # same 1B-active shape at near-identical GGUF sizes (ratio ~1), so the
+        # older model is NOT a Fast variant.
+        fit = {"placement": "resident", "usable": True,
+               "conservative_tps": None}
+        entries = [
+            {"name": "LFM2.5-8B-A1B-GGUF", "repo": "liquid/lfm25",
+             "recipe": "llamacpp", "labels": ["chat"], "size_gb": 9.0,
+             "downloaded": True},
+            {"name": "LFM2-8B-A1B-GGUF", "repo": "liquid/lfm2",
+             "recipe": "llamacpp", "labels": ["chat"], "size_gb": 8.9,
+             "downloaded": True},
+        ]
+        models = self._rows(entries)
+        for m in models:
+            f = dict(fit)
+            f["weight_reads_per_token_gb"] = (
+                1.62 if "LFM2.5" in m["name"] else 1.58
+            )
+            m["fit"] = f
+        self.assertIsNone(catalog._variant_pick(models, "fast"))
+
     def test_effective_bias_falls_back_to_smart(self) -> None:
         entries = [
             {"name": "LFM2-8B-A1B-GGUF", "repo": "liquid/lfm2",

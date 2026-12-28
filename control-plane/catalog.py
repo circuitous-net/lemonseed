@@ -796,6 +796,28 @@ def _fit_number(model: dict[str, Any], key: str) -> Optional[float]:
         return None
 
 
+def _decode_speedup(
+    fast: dict[str, Any], smart: dict[str, Any]
+) -> Optional[float]:
+    """How many times quicker ``fast`` decodes than ``smart``, or None.
+
+    Projected t/s when both rows have one (spilled / CPU-only rows get those
+    from classify_fit). Otherwise — resident platforms like UMA never get a
+    projected t/s, and there decode speed IS bandwidth over bytes-moved — fall
+    back to the inverse reads-per-token ratio. LFM2 vs LFM2.5: same 1B-active
+    shape, near-identical GGUF sizes ⇒ ratio ≈ 1 ⇒ no Fast variant.
+    """
+    fast_tps = _fit_number(fast, "conservative_tps")
+    smart_tps = _fit_number(smart, "conservative_tps")
+    if fast_tps and smart_tps:
+        return fast_tps / smart_tps
+    fast_reads = _fit_number(fast, "weight_reads_per_token_gb")
+    smart_reads = _fit_number(smart, "weight_reads_per_token_gb")
+    if fast_reads and smart_reads:
+        return smart_reads / fast_reads  # fewer bytes/token ⇒ quicker decode
+    return None
+
+
 def _variant_pick(
     models: list[dict[str, Any]], pref: str
 ) -> Optional[dict[str, Any]]:
@@ -816,15 +838,16 @@ def _variant_pick(
         return fast
     if fast.get("name") == smart.get("name"):
         return None  # the ranking already agrees — no distinct variant
-    fast_tps, smart_tps = _fit_number(fast, "conservative_tps"), _fit_number(
-        smart, "conservative_tps"
-    )
-    if (
-        fast_tps is not None
-        and smart_tps is not None
-        and fast_tps < FAST_SPEEDUP_MIN * smart_tps
-    ):
-        return None  # no real speed-up (LFM2 vs LFM2.5: same 1B-active shape)
+    # A spilled candidate can never out-decode a resident one: whatever the
+    # bandwidth math says, resident wins by construction.
+    fast_placement = (fast.get("fit") or {}).get("placement")
+    smart_placement = (smart.get("fit") or {}).get("placement")
+    if fast_placement != "resident" and smart_placement == "resident":
+        return None
+    speedup = _decode_speedup(fast, smart)
+    if speedup is None or speedup < FAST_SPEEDUP_MIN:
+        # No demonstrable speed-up (or no data to claim one) — no Fast.
+        return None
     fast_score, smart_score = fast.get("score"), smart.get("score")
     if (
         isinstance(fast_score, (int, float))
