@@ -555,6 +555,27 @@ class ModelPickerTests(unittest.TestCase):
         # pointing at the picker list rather than an "update".
         self.assertIn("needs a download", plan["reason"])
 
+    def test_update_offer_before_first_load_of_downloaded_model(self) -> None:
+        # BM round: Qwen3.8 downloaded, nothing ever loaded, user clicks the
+        # family — the planner serves the downloaded weights (consent rule),
+        # and the picker must ALREADY be showing the update offer. The old
+        # baseline (pin or resident only) meant no hint existed anywhere
+        # between "download finished" and "first load".
+        hw = _cuda_hw(vram=48.0, ram=64.0)
+        catalog.write_model_choice("qwen")
+        with (
+            mock.patch.object(catalog, "load_scores", return_value=self._qwen_scores()),
+            mock.patch.object(
+                catalog,
+                "discover_models",
+                return_value=self._bumped_entries(qwen38_downloaded=True, qwen4_downloaded=False),
+            ),
+        ):
+            families = catalog.families_view(hw)
+        qwen = next(f for f in families if f["id"] == "qwen")
+        self.assertIsNotNone(qwen["update"])
+        self.assertEqual(qwen["update"]["model_id"], "Qwen4-35B-A3B-GGUF")
+
     def test_plan_prefers_resident_over_other_downloaded(self) -> None:
         # Several downloaded weights: serve what lemond is already holding
         # rather than load-swapping to the better-scoring one.

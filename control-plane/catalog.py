@@ -749,6 +749,16 @@ def families_view(
         )
         if not current and loaded:
             current = str(loaded_model)
+        if not current:
+            # No pin, nothing resident — but the family may already have
+            # downloaded weights, which is exactly what the planner will
+            # serve on the next click (consent rule). The update offer must
+            # exist from the moment that download finishes, not only after
+            # the first load (BM round: Qwen3.8 downloaded, clicked, old
+            # weights served, and no hint anywhere that Qwen4 existed).
+            sticky = _sticky_pick(models)
+            if sticky is not None and sticky.get("downloaded"):
+                current = str(sticky["name"])
         out.append(
             {
                 **family,
