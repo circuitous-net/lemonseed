@@ -733,10 +733,29 @@ input:focus-visible, select:focus-visible {
 .model-cards { display: flex; flex-direction: column; gap: var(--sp-1);
                margin: var(--sp-1) 0; }
 .model-card {
-  display: grid; grid-template-columns: minmax(0, 25%) 1fr; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 25%) 1fr auto;
+  align-items: start;
   gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); cursor: pointer;
   border: none; background: transparent;
   text-align: left; color: inherit; font: inherit; width: 100%;
+}
+/* Download-state columns (Smart / Fast): one emoji wide each. The shared
+   header above the cards aligns with them because every card gives the pair
+   the same fixed track. */
+.model-card-dl {
+  display: flex; gap: var(--sp-2); justify-content: flex-end;
+  align-items: start; /* valign=top: the cells hang off the model's head */
+  font-size: 0.9rem; line-height: 1.4;
+}
+.model-card-dl-cell { width: 1.5em; text-align: center; }
+.model-card-dl-cell.undownloaded { opacity: 0.3; }
+.model-dl-head {
+  display: flex; justify-content: flex-end;
+  margin: 0 var(--sp-2) 0;
+}
+.model-dl-head span {
+  width: calc(2 * 1.5em + var(--sp-2)); text-align: center;
+  font-size: 0.68rem; color: var(--ink-faint); letter-spacing: 0.04em;
 }
 .model-card:hover { background: rgba(43, 42, 38, 0.05); }
 .model-card.selected { background: var(--bar-odd);
@@ -800,8 +819,11 @@ input:focus-visible, select:focus-visible {
 /* M10 fast/smart bias control above the cards. */
 .model-bias {
   display: flex; gap: var(--sp-1); flex-wrap: wrap;
+  align-items: baseline; justify-content: flex-end;
   margin: 0 0 var(--sp-1);
 }
+.model-bias-lede { flex: 1 1 auto; color: var(--ink-faint); font-size: 0.82rem;
+                   min-width: 16em; }
 .model-bias-btn {
   border: 1px solid var(--line-soft); background: transparent; color: inherit;
   font: inherit; font-size: 0.85rem; padding: var(--sp-0) var(--sp-2);

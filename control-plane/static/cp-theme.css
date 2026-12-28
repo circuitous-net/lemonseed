@@ -258,6 +258,7 @@ input:focus-visible, select:focus-visible {
    the same fixed track. */
 .model-card-dl {
   display: flex; gap: var(--sp-2); justify-content: flex-end;
+  align-items: start; /* valign=top: the cells hang off the model's head */
   font-size: 0.9rem; line-height: 1.4;
 }
 .model-card-dl-cell { width: 1.5em; text-align: center; }

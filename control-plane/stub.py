@@ -4290,7 +4290,25 @@ function createModelPicker(opts) {
       }
     }
     const body = { family: familyId };
-    if (modelId) body.model_id = modelId;
+    if (modelId) {
+      body.model_id = modelId;
+    } else {
+      // Row click into a family whose preferred variant is NOT on disk while
+      // its other variant IS: ask before starting a pull. "Stay on Smart"
+      // flips the preference to what is downloaded and still switches the
+      // family (the re-plan then picks that downloaded variant).
+      const fam = ((lastData || {}).families || []).find(function (f) {
+        return f.id === familyId;
+      });
+      if (fam) {
+        const bias = (lastData && lastData.bias) || 'smart';
+        const verdict = await askVariantDownload(fam, bias);
+        if (verdict === 'download') body.model_id = fam.variants[bias].id;
+        else if (verdict === 'stay') {
+          await setBias(bias === 'fast' ? 'smart' : 'fast');
+        }
+      }
+    }
     let res = null;
     try {
       res = await portalFetch('/_lemonseed/api/models', {
@@ -4337,6 +4355,29 @@ function createModelPicker(opts) {
     return sel ? String(sel.family || '') : '';
   }
 
+  // Ask before a preference/switch starts a pull of the preferred variant.
+  // Resolves 'download' | 'stay' | 'go' — 'go' means no prompt was needed.
+  // Declining ("Stay on Smart") is not merely dismissive: it FLIPS the
+  // preference to what is already downloaded, so later re-plans agree.
+  function askVariantDownload(fam, bias) {
+    const target = (fam.variants || {})[bias];
+    if (!target || target.downloaded) return Promise.resolve('go');
+    const other = bias === 'fast' ? 'smart' : 'fast';
+    const alt = (fam.variants || {})[other];
+    if (!alt || !alt.downloaded) return Promise.resolve('go');
+    const gb = Number(target.weights_gb || 0).toFixed(1);
+    return dialogConfirm(
+      'Switch to ' + (target.display_name || target.name) + '?',
+      'Your ' + bias + ' preference needs a new download (~' + gb
+        + ' GB). Your current model keeps serving until it finishes.',
+      {
+        confirmLabel: 'Download and switch',
+        cancelLabel: 'Stay on '
+          + other.charAt(0).toUpperCase() + other.slice(1),
+      }
+    ).then(function (go) { return go ? 'download' : 'stay'; });
+  }
+
   function onBiasClick(bias) {
     // Server truth first: switching to a variant that is already downloaded
     // (or where nothing needs to change) just re-plans. Only a target that
@@ -4352,14 +4393,9 @@ function createModelPicker(opts) {
       setBias(bias);
       return;
     }
-    const gb = Number(target.weights_gb || 0).toFixed(1);
-    dialogConfirm(
-      'Switch to ' + (target.display_name || target.name) + '?',
-      'Your ' + bias + ' preference needs a new download (~' + gb
-        + ' GB). Your current model keeps serving until it finishes.',
-      { confirmLabel: 'Download and switch', cancelLabel: 'Not now' }
-    ).then(function (go) {
-      if (go && fam.id) setBias(bias, target.id);
+    askVariantDownload(fam, bias).then(function (verdict) {
+      if (verdict === 'download' && fam.id) setBias(bias, target.id);
+      else if (verdict === 'stay') setBias(bias === 'fast' ? 'smart' : 'fast');
     });
   }
 
@@ -6095,8 +6131,10 @@ class Handler(BaseHTTPRequestHandler):
 
         Body: {"family": "qwen"} | {"family": "auto"} | {"bias": "fast"}. A
         bias-only body re-plans under the new fast/smart preference without
-        touching the family/model pin. Persisted on user-data, then the chat
-        worker re-plans and pulls/loads the new model.
+        touching the family/model pin; a family body may carry a "bias" too
+        (download-and-switch flips the preference while pinning the variant).
+        Persisted on user-data, then the chat worker re-plans and pulls/loads
+        the new model.
         """
         if not self._require_admin():
             return
@@ -6141,8 +6179,13 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     self._json(400, {"error": f"unknown model: {model_id}"})
                     return
+        # An explicit bias rides along when the client sends one (the picker's
+        # download-and-switch dialog flips the preference and pins the variant
+        # in a single call); anything else keeps the current preference.
+        new_bias = data.get("bias")
         saved = catalog.write_model_choice(
-            family, model_id, bias=catalog.current_bias()
+            family, model_id,
+            bias=new_bias if isinstance(new_bias, str) else catalog.current_bias(),
         )
         # A new choice invalidates any prior give-up decision for the old model
         # and cancels an in-flight download so the user doesn't wait for a
