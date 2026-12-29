@@ -51,6 +51,7 @@ Lemonseed runs on an ordinary Intel or AMD PC with a capable GPU. Lemonseed does
 Other hardware requirements:
  * TPM v2 hardware key store is required for disk encryption (all recent PCs have this)
  * EFI boot (all recent PCs have this, but some may need it to be enabled in BIOS setup)
+ * UEFI Secure Boot must be **disabled** on the target PC — Lemonseed does not support Secure Boot (see [Security.md](documentation/Security.md))
  * Ethernet network interface connected to your home network (WiFi is not yet supported)
 
 ## Using Lemonseed
