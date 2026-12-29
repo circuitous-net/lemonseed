@@ -2944,13 +2944,15 @@ def page_login(*, rd: str = "/", error: str = "") -> bytes:
 def app_bar(name: str, *, view: str = "chat", metrics: bool = True) -> str:
     """The appliance's top bar.
 
-    Two documents render it (the app shell and the profile page), so it is one
-    function rather than two copies that drift the first time a control moves.
+    Three documents render it (the app shell, the profile page and the about
+    page), so it is one function rather than three copies that drift the first
+    time a control moves.
 
     ``metrics`` is off on pages that have no script to fill the bars; a load
     meter pinned at zero would be a lie, not decoration.
     """
     chat_active = "active" if view == "chat" else ""
+    about_active = "active" if view == "about" else ""
     gear_active = "active" if view == "settings" else ""
     meter = """
 <div class="metrics" aria-hidden="true">
@@ -2976,6 +2978,7 @@ def app_bar(name: str, *, view: str = "chat", metrics: bool = True) -> str:
   <span class="disabled" title="Coming soon">Modules</span>
 </nav>
 <span class="spacer"></span>{meter}
+<a href="/about/" id="nav-about" class="gear {about_active}" title="About Lemonseed" aria-label="About Lemonseed"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/><rect x="11" y="10" width="2" height="6" fill="currentColor"/><circle cx="12" cy="7.4" r="1.15" fill="currentColor"/></svg></a>
 <a href="/settings/" id="nav-settings" class="gear {gear_active}" title="Settings" data-view="settings">⚙</a>
 <span class="pop-wrap">
 <button id="nav-account" class="gear" title="Account" aria-label="Account" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 12a5 5 0 1 0-5-5a5 5 0 0 0 5 5Zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5Z"/></svg></button>
@@ -3430,6 +3433,88 @@ single-use passcodes before transmission to the Lemonseed appliance.</p>
 <script>{ROTATE_JS}</script>
 <script>{ACCOUNT_JS}</script>
 <script>{PROFILE_JS}</script>
+</body></html>"""
+    return body.encode()
+
+
+def page_about(snap: dict[str, Any]) -> bytes:
+    """About Lemonseed (``/about/``, M10 #49): what this box is and what it runs.
+
+    A signed-in member page like /profile/: no admin gate, because privacy
+    provenance ("where do my conversations live?") belongs to everyone in the
+    household, not just whoever configured the appliance. Static by design —
+    nothing here reads state, so there is nothing that can lie.
+    """
+    setup = load_setup()
+    name = escape(str(setup.get("name") or "Lemonseed"))
+    body = f"""<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>{name} — About</title>{brand_head_links()}<link rel="stylesheet" href="/_lemonseed/lemonseed.css"/>
+</head><body>
+<main class="app-shell">
+{app_bar(name, view="about", metrics=False)}
+<div class="frame-wrap">
+<div class="profile-scroll t-page about-page">
+<h1>About Lemonseed</h1>
+
+<h2 class="about-h2">Lemonseed is focused on privacy</h2>
+<p>Your Lemonseed runs entirely on your own hardware. There is no cloud account, no
+monthly subscription or token costs, and no copy of your conversations sitting on
+someone else's servers. Lemonseed encrypts all your data, only accepts software
+updates that are cryptographically signed, and uses a login method that never sends
+your password over the network.</p>
+
+<h2 class="about-h2">Lemonseed is 100% open-source</h2>
+<p><a href="https://github.com/circuitous-net/lemonseed" target="_blank"
+rel="noopener noreferrer">Project Lemonseed</a> is built from 100% open-source
+software, which ensures that (a) source code has been reviewed by multiple
+individuals, (b) it can keep going even if companies go out of business or engineers
+leave the project, and (c) you can contribute to the project.</p>
+
+<table class="about-table">
+<tbody>
+<tr>
+<td class="about-logo"><div><img src="/_lemonseed/images/about/lemonade-server.ico" alt="Lemonade Server logo"/></div></td>
+<td>Lemonseed AI is powered by the
+<a href="https://github.com/lemonade-sdk/lemonade" target="_blank"
+rel="noopener noreferrer">Lemonade Server</a> AI engine, which is sponsored by
+<a href="https://www.amd.com/en/developer/resources/ai-pc-development-hub/lemonade.html"
+target="_blank" rel="noopener noreferrer">AMD</a>.</td>
+</tr>
+<tr>
+<td class="about-logo"><div><img class="wide" src="/_lemonseed/images/about/llama-cpp.svg" alt="llama.cpp logo"/></div></td>
+<td>The LLM inference engine for Lemonseed is primarily
+<a href="https://github.com/ggml-org/llama.cpp" target="_blank"
+rel="noopener noreferrer">llama.cpp</a>, with other engines downloaded on-demand by
+Lemonade.</td>
+</tr>
+<tr>
+<td class="about-logo"><div><img src="/_lemonseed/images/about/open-webui.png" alt="Open WebUI logo"/></div></td>
+<td>Lemonseed Chat is built on
+<a href="https://github.com/open-webui/open-webui" target="_blank"
+rel="noopener noreferrer">Open WebUI</a>, a web-based AI chat platform.</td>
+</tr>
+<tr>
+<td class="about-logo"><div><img src="/_lemonseed/images/about/hermes-agent.svg" alt="Hermes Agent logo"/></div></td>
+<td>Lemonseed Agent is built on
+<a href="https://github.com/nousresearch/hermes-agent" target="_blank"
+rel="noopener noreferrer">Hermes Agent</a>, made by
+<a href="https://nousresearch.com" target="_blank"
+rel="noopener noreferrer">Nous Research</a>.</td>
+</tr>
+<tr>
+<td class="about-logo"><div><img src="/_lemonseed/images/about/nixos.svg" alt="NixOS logo"/></div></td>
+<td>The Lemonseed Linux operating system is built using
+<a href="https://nixos.org" target="_blank"
+rel="noopener noreferrer">NixOS</a>, a modular Linux operating system builder that
+enables us to develop the Lemonseed appliance images.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</main>
 </body></html>"""
     return body.encode()
 
@@ -7332,6 +7417,26 @@ class Handler(BaseHTTPRequestHandler):
                 return
             # Nothing on this page reads the boot snapshot, so none is taken.
             self._send(200, page_profile(boot_snapshot()), "text/html; charset=utf-8")
+            return
+        if path in ("/about", "/about/"):
+            # About Lemonseed (M10 #49): every signed-in member's page, same
+            # gate shape as /profile/ — no admin check to drop through.
+            if redirect_off_factory_mdns(self, "/about/"):
+                return
+            if not setup_complete() or auth.reset_marker_present():
+                self.send_response(302)
+                self.send_header("Location", "/setup")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if not self._actor():
+                self.send_response(302)
+                self.send_header("Location", "/login?next=/about/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            # Static by design: nothing reads the boot snapshot, so none is taken.
+            self._send(200, page_about(boot_snapshot()), "text/html; charset=utf-8")
             return
         if path == "/login":
             self._handle_login_get(urlparse(self.path).query)

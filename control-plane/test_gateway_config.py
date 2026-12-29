@@ -415,10 +415,11 @@ class CpRouteExposureTests(unittest.TestCase):
         # M10 #47: OpenAI-compatible endpoint toggle + admin-only client keys.
         "/_lemonseed/api/endpoint": ("authGate", "adminGate"),
         "/_lemonseed/api/endpoint/": ("authGate", "adminGate"),
-        # /profile/ is the one *page* here. Pages are as easy to forget as APIs,
-        # and forgetting this one would strand every non-admin: with no location
-        # the catch-all hands it to Open WebUI, which answers 404.
+        # /profile/ and /about/ are the *pages* here. Pages are as easy to
+        # forget as APIs — with no location the catch-all hands them to Open
+        # WebUI, which answers 404.
         "/profile/": ("authGate",),
+        "/about/": ("authGate",),
     }
 
     def setUp(self) -> None:
