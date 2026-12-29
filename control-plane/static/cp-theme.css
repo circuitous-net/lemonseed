@@ -243,6 +243,31 @@ input:focus-visible, select:focus-visible {
 .landing .status-line.wait { color: var(--stamp-wait); }
 .landing .status-line.bad { color: var(--red-ink); }
 
+/* --- about page (M10 #49) ------------------------------------------------
+   The technology rows are a table with no borders at all: the structure is
+   whitespace, so it must never read as a greenbar or a data grid. Logos sit
+   centered in a fixed column that is tall enough for the squarish marks and
+   lets the wide llama.cpp wordmark use its full width. */
+.about-h2 { font-size: var(--fs-3); margin-top: var(--sp-4); }
+table.about-table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: var(--measure);
+  margin-top: var(--sp-3);
+}
+table.about-table td, table.about-table th {
+  border: none;
+  text-align: left;
+  vertical-align: middle;
+  padding: var(--sp-2) var(--sp-1);
+}
+table.about-table .about-logo { width: 9rem; }
+table.about-table .about-logo div {
+  display: flex; justify-content: center; align-items: center; height: 5.5rem;
+}
+table.about-table img { max-width: 8rem; max-height: 4.75rem; object-fit: contain; }
+table.about-table .about-logo img.wide { max-width: none; width: 8.5rem; }
+
 /* --- model picker cards ----------------------------------------------------- */
 .model-cards { display: flex; flex-direction: column; gap: var(--sp-1);
                margin: var(--sp-1) 0; }

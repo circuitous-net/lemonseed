@@ -3508,6 +3508,75 @@ class SessionGateHttpTests(unittest.TestCase):
         self.assertIn("lemonseed_session=;", cookie)
         self.assertIn("Max-Age=0", cookie)
 
+    @mock.patch.object(auth, "admin_bootstrap_required", return_value=False)
+    @mock.patch.object(stub, "setup_complete", return_value=True)
+    def test_about_page_opens_for_a_plain_member(self, _c: mock.Mock, _b: mock.Mock) -> None:
+        """``/about/`` is a member page like ``/profile/`` — no admin check.
+
+        Privacy provenance ("where do my conversations live?") belongs to the
+        whole household, so the one route a non-admin must also reach is
+        asserted here rather than assumed from the gateway's gate list.
+        """
+        code, _headers, body = self._call(
+            "GET", "/about/", headers={"X-Forwarded-User": "matt"}
+        )
+        self.assertEqual(code, 200)
+        html = body.decode()
+        self.assertIn("About Lemonseed</h1>", html)
+        self.assertIn('class="about-table"', html)
+
+    @mock.patch.object(auth, "admin_bootstrap_required", return_value=False)
+    @mock.patch.object(stub, "setup_complete", return_value=True)
+    def test_about_page_sends_nobody_to_the_sign_in_page(self, _c: mock.Mock, _b: mock.Mock) -> None:
+        """No forwarded identity means no about page; the target is preserved."""
+        code, headers, _body = self._call("GET", "/about/")
+        self.assertEqual(code, 302)
+        self.assertEqual(headers.get("Location"), "/login?next=/about/")
+
+    def test_about_page_carries_the_agreed_structure(self) -> None:
+        """The page the mockup settled on: h1 + two h2 sections + a border-free
+        five-row logo table linking each project's own page."""
+        html = stub.page_about(_SNAP).decode()
+        self.assertIn("<h1>About Lemonseed</h1>", html)
+        self.assertIn("Lemonseed is focused on privacy</h2>", html)
+        self.assertIn("Lemonseed is 100% open-source</h2>", html)
+        # Five logo rows, table not dividers.
+        self.assertEqual(html.count('<td class="about-logo">'), 5)
+        self.assertNotIn("<hr", html)
+        # Every project links out to its own site; AMD is linked in the copy.
+        for href in (
+            "https://github.com/lemonade-sdk/lemonade",
+            "https://www.amd.com/en/developer/resources/ai-pc-development-hub/lemonade.html",
+            "https://github.com/ggml-org/llama.cpp",
+            "https://github.com/open-webui/open-webui",
+            "https://github.com/nousresearch/hermes-agent",
+            "https://nixos.org",
+        ):
+            self.assertIn(f'href="{href}"', html)
+        # Logos are local assets under the gateway's own images namespace.
+        for image in (
+            "/_lemonseed/images/about/lemonade-server.ico",
+            "/_lemonseed/images/about/llama-cpp.svg",
+            "/_lemonseed/images/about/open-webui.png",
+            "/_lemonseed/images/about/hermes-agent.svg",
+            "/_lemonseed/images/about/nixos.svg",
+        ):
+            self.assertIn(f'src="{image}"', html)
+
+    def test_about_page_marks_the_app_bar_icon_active(self) -> None:
+        """The info icon rides every page's app bar; it highlights only here."""
+        about = stub.page_about(_SNAP).decode()
+        shell = stub.page_shell(dict(_SNAP), view="chat").decode()
+        profile = stub.page_profile(_SNAP).decode()
+        for name, html in (("about", about), ("shell", shell), ("profile", profile)):
+            with self.subTest(page=name):
+                self.assertIn('id="nav-about"', html)
+        # Active only on the About page itself. (An inactive view leaves a
+        # trailing space in the class attribute — that is the template's shape.)
+        self.assertRegex(about, r'id="nav-about" class="gear active"')
+        self.assertIn('id="nav-about" class="gear "', shell)
+        self.assertIn('id="nav-about" class="gear "', profile)
+
 
 class PackagingTests(unittest.TestCase):
     """Every first-party CP module must appear in the image's install list.
@@ -4710,6 +4779,7 @@ class SharedThemeTests(unittest.TestCase):
             "login": stub.page_login(rd="/").decode(),
             "shell": stub.page_shell(dict(snap), view="chat").decode(),
             "settings": stub.page_settings_content(dict(snap)).decode(),
+            "about": stub.page_about(dict(snap)).decode(),
         }
 
     def test_every_page_links_the_shared_theme(self) -> None:
@@ -4727,7 +4797,8 @@ class SharedThemeTests(unittest.TestCase):
         self.assertIn("--primary", css)
         # Rules that used to live in Python must have moved with it, or the
         # rendered pages are now unstyled for those components.
-        for selector in (".model-card", ".owui-actions", ".login-card"):
+        for selector in (".model-card", ".owui-actions", ".login-card",
+                         "table.about-table"):
             self.assertIn(selector, css)
 
     def test_no_page_style_constant_survived_the_move(self) -> None:

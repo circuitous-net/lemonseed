@@ -833,6 +833,16 @@ in
         return = "302 /profile/";
       };
 
+      # About Lemonseed (M10 #49). Gated but NOT admin-gated, like /profile/:
+      # privacy provenance belongs to every signed-in member of the household.
+      locations."/about/" = {
+        proxyPass = "http://127.0.0.1:8080";
+        extraConfig = "${authGate}\n${cpProxy}\nerror_page 500 502 503 504 =503 /_lemonseed/cp-down;";
+      };
+      locations."= /about" = {
+        return = "302 /about/";
+      };
+
       # Reserved Lemonseed JSON APIs (must win over OWUI /api/*).
       # /api/boot + /api/status stay open: the installer handoff after reboot and
       # the gateway's own not-ready page both have to reach them before anyone

@@ -2102,6 +2102,28 @@ if [[ "${short_code}" != "302" ]] || ! grep -qiE '^location: (https?://[^/]+)?/p
 fi
 echo "OK: My Profile is gated, served, and carries no plaintext path"
 
+echo "==> M10 #49: /about/ is gated like a member page and renders the table"
+about_code="$(curl -sS -o /dev/null -D /tmp/qemu-m10-about.hdr -w '%{http_code}' --max-time 60 \
+  --resolve "${AUTH_HOST}:${HOST_PORT}:127.0.0.1" \
+  "http://${AUTH_HOST}:${HOST_PORT}/about/")"
+if [[ "${about_code}" != "302" ]] || ! grep -qiE '^location: (https?://[^/]+)?/login\?rd=/about/' /tmp/qemu-m10-about.hdr; then
+  echo "GET /about/ anonymous: expected 302 to /login?rd=/about/, got ${about_code}" >&2
+  cat /tmp/qemu-m10-about.hdr >&2 || true
+  exit 1
+fi
+about_code="$(m7_get "${COOKIE_JAR}" "/about/")"
+[[ "${about_code}" == "200" ]] || m7_stop "GET /about/ with an admin session" "${about_code}"
+if ! grep -q 'class="about-table"' /tmp/qemu-m7.body; then
+  echo "GET /about/ did not render the logo table" >&2; exit 1
+fi
+rows="$(grep -c '<td class="about-logo">' /tmp/qemu-m7.body || true)"
+if [[ "${rows}" != "5" ]]; then
+  echo "GET /about/: expected 5 logo rows, got ${rows}" >&2; exit 1
+fi
+if ! grep -q 'id="nav-about"' /tmp/qemu-m7.body; then
+  echo "the app bar on the About page carries no info icon" >&2; exit 1
+fi
+
 # Idempotency on a persistent user-data disk. A run that aborted part-way can
 # leave its smoke accounts or group behind, and the assertions below expect the
 # household this run creates. The sweep sits here, not at the top of the M7 block,
