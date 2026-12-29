@@ -6,6 +6,18 @@
 
 **Context:** Hermes Agent gateway + profiles run in a single Docker container (no `docker.sock`, no nested Docker). Profiles need execution isolation, background-job support, predictable per-user resource behavior, and a memory backend that replaces flat-file `MEMORY.md`/`USER.md`. The auth proxy handles HTTP access; this proposal covers agent _execution_ and the shared Hindsight memory service.
 
+**Companion design:** [`2026-12-29.UNIFIED-CHAT.md`](2026-12-29.UNIFIED-CHAT.md) specifies the
+multi-user **chat surface** on top of exactly this backend — the portal chat page over the
+Hermes Runs API, its identity/provisioning wiring (CP nginx forwards `X-Forwarded-User` /
+`X-Forwarded-Groups`; the browser never holds a Hermes credential), rustfs object storage for
+uploads/generations with prefix-scoped engine credentials and reference-counted GC, the
+generation relay for stock diffusion engines (#43), and OWUI cutover (big-bang, no migration
+tooling). Where this doc and that doc overlap, this doc owns backend mechanics (profiles, SSH
+sidecar, Hindsight, SOUL.md, model policy rendering); the unified-chat doc owns everything in
+front of the gateway's HTTP API. Architecture diagram source/render:
+[`unified-chat-architecture.dot`](unified-chat-architecture.dot) /
+[`unified-chat-architecture.svg`](unified-chat-architecture.svg).
+
 ---
 
 ## 1. Decision summary
@@ -186,7 +198,7 @@ Deliberately high: the goal is that a runaway agent cannot exhaust the box's pro
 
 ## 7. Memory: Hindsight
 
-Hindsight replaces Hermes' flat-file `MEMORY.md`/`USER.md` system and runs as a shared appliance module instance — one service for all activated users, backed by the existing Postgres.
+Hindsight replaces Hermes' flat-file `MEMORY.md`/`USER.md` system and runs as a shared appliance module instance — one service for all household users, backed by the existing Postgres.
 
 ### Deployment
 
@@ -204,16 +216,16 @@ A single shared API key is unsafe here: any authenticated caller can read every 
   * `PYTHONPATH=/app/extensions`
   * `HINDSIGHT_API_TENANT_EXTENSION=hindsight_ext_static_keys_tenant:StaticKeysTenantExtension`
 * **Schema names are module-namespaced** (MODULES-FRAMEWORK): `<module-id>_user_<slug>` via `HINDSIGHT_API_TENANT_SCHEMA_PREFIX`. Anything after the module prefix is ours to define.
-* **Per-user key minted by the CP on activation** — ASCII, comma-free (the extension's pair separator). It lives in the profile's `.hermes/hindsight/config.json` in the gateway; it never reaches the sandbox home. A leaked key exposes only that user's schema and bank.
+* **Per-user key minted by the CP at account provisioning** — ASCII, comma-free (the extension's pair separator). It lives in the profile's `.hermes/hindsight/config.json` in the gateway; it never reaches the sandbox home. A leaked key exposes only that user's schema and bank.
 * **Bank naming:** `users.<slug>` inside each user's schema. Future group-level banks get their own schemas and are wired as a second credential per member profile — the dotted prefix keeps user vs group names from colliding.
 
-### Activation & teardown
+### Account lifecycle
 
-Hindsight follows Hermes' per-user activation (`activation: per-user`, CP-owned matrix):
+Hermes profiles map 1:1 with Lemonseed user accounts (no enable/disable matrix; see
+UNIFIED-CHAT.md §3):
 
-* **Activate:** mint key, add to `HINDSIGHT_API_TENANT_USERS`, provision schema (lazy on first access or via admin sweep), write `.hermes/hindsight/config.json`.
-* **Deactivate:** remove key from tenant env; keep data. Static keys are startup config, so revocation takes effect when the CP recreates the Hindsight container — a brief restart acceptable for an admin action.
-* **User delete:** remove key and `DROP SCHEMA <module-id>_user_<slug> CASCADE`.
+* **Account created** (including user #1 on first boot): mint key, add to `HINDSIGHT_API_TENANT_USERS`, provision schema (lazy on first access or via admin sweep), write `.hermes/hindsight/config.json`.
+* **Account deleted:** remove key and `DROP SCHEMA <module-id>_user_<slug> CASCADE`; purge completes within 24 hours. There is no deactivation state in Lemonseed, so no deactivate path exists. Static keys are startup config, so removal takes effect when the CP recreates the Hindsight container.
 * Worker processes need the same tenant env vars (they poll every configured user's schema for consolidation).
 
 ### Config defaults (tuned for a slow local model)
@@ -236,7 +248,8 @@ Container memory cap: ~2 GB. The full image bundles local embedder + reranker (i
 
 ## 8. Lifecycle integration (appliance wiring)
 
-On activation of Hermes for a user (per-user activation matrix — MODULES-FRAMEWORK):
+Hermes profiles are provisioned 1:1 with Lemonseed user accounts — no per-user activation
+matrix (see UNIFIED-CHAT.md §3). On **account creation** (including user #1 on first boot):
 
 1. Allocate UID from stable mapping; generate ed25519 SSH keypair.
 2. Write private key path into profile `.env` (`TERMINAL_SSH_HOST/PORT/USER/KEY`); set `terminal.backend: ssh` + `terminal.cwd` (per-profile workspace path) in profile `config.yaml`.
@@ -245,9 +258,9 @@ On activation of Hermes for a user (per-user activation matrix — MODULES-FRAME
 5. Mint the Hindsight key; regenerate tenant env + recreate the Hindsight container; provision schema; write `.hermes/hindsight/config.json`.
 6. Symlink the profile's `$HERMES_HOME/SOUL.md` at the CP-managed read-only persona mount (§11).
 
-On deactivate: revoke SSH key and Hindsight key, keep workspace + memory data.
-
-On profile delete / user delete: registry update → regenerate userdb; drop Hindsight schema cascade. Key rotation takes effect at next login (`AuthorizedKeysCommand`).
+There is no deactivation state in Lemonseed, so there is no deactivate path. On **user delete**,
+within 24 hours: registry update → regenerate userdb; drop Hindsight schema cascade; purge
+profile and object storage. Key rotation takes effect at next login (`AuthorizedKeysCommand`).
 
 **Boot order:** the appliance gates profile gateway starts on sidecar health so users never see transient SSH errors. Fail-closed on sidecar outage is desired (SSH-backed tools error; they do not silently fall back to the main container's local backend — verify this stays true on our pinned Hermes version).
 

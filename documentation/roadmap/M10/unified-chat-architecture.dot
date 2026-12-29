@@ -1,0 +1,44 @@
+// Lemonseed Unified Chat — architecture diagram source.
+// Render (no host graphviz needed):
+//   docker run --rm -v "$PWD:/out" python:3.12-slim sh -c \
+//     "apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq graphviz >/dev/null 2>&1; \
+//      dot -Tsvg /out/unified-chat-architecture.dot -o /out/unified-chat-architecture.svg"
+digraph unified_chat {
+    rankdir=TB;
+    splines=spline;
+    nodesep=0.45;
+    ranksep=0.55;
+    node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, color="#8a8f98", fillcolor="#ffffff"];
+    edge [fontname="Helvetica", fontsize=9, color="#8a8f98"];
+
+    subgraph cluster_appliance {
+        label="Lemonseed appliance  (${HOSTNAME}.local · plain HTTP on LAN)";
+        style="rounded"; color="#b9bec7"; fontname="Helvetica"; fontsize=12;
+
+        browser [label="Browser\n(portal SPA + chat page)", fillcolor="#eef2f7"];
+
+        subgraph cluster_edge {
+            label="CP nginx (:80)";
+            style="rounded"; color="#b9bec7"; fontname="Helvetica"; fontsize=11;
+            nginx_auth [label="auth_request →\nCP verify route (#47 machinery)"];
+            nginx_routes [label="/chat/ → DIY SPA (static)\n/api/hermes/<user>/… → rewrite /p/<profile>/…\nidentity headers injected server-side\n(X-Forwarded-User / X-Forwarded-Groups)"];
+        }
+
+        hermes [label="Hermes gateway (multiplexed, pinned version)\nper-user profiles · runs API · SSE · approvals · clarify\n(= M10/HERMES.md sidecar design)", fillcolor="#fdf6ec"];
+        litellm [label="LiteLLM / Lemonade\n(local models)", fillcolor="#f3eefa"];
+        relay   [label="Generation relay\n(stock diffusion engine #43 + narrow S3 creds)", fillcolor="#fdf6ec"];
+
+        rustfs [label="rustfs (S3, Apache-2.0)\nuser-<slug>/ or hermes-user-<slug>/\n  uploads/ · generations/ · workspace/\npresigned GET/PUT · engine service accounts\nprefix-scoped policies · Public Access Block", fillcolor="#eef7ee"];
+        pg     [label="Postgres\n(CP state · Hindsight banks per HERMES.md)", fillcolor="#eef7ee"];
+    }
+
+    browser -> nginx_auth [label="HTTP (same-origin session cookie)"];
+    nginx_auth -> nginx_routes [label="verified identity"];
+    nginx_routes -> hermes [label="/api/hermes/<user>/v1/…\nAuthorization: Bearer *** server-side"];
+    nginx_routes -> rustfs [label="presign helper routes\n(identity-checked)", style=dashed];
+    hermes -> litellm [label="OpenAI-shaped\n(server-side only)"];
+    hermes -> relay [label="tool call"];
+    relay -> rustfs [label="PutObject (scoped)\nreturns presigned URL"];
+    hermes -> pg [style=dashed, label="sessions / memory"];
+    rustfs -> browser [label="presigned GET URLs\nin transcript markdown (img/video)", style=dashed];
+}
