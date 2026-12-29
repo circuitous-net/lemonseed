@@ -56,13 +56,25 @@ password; your ordinary Lemonseed accounts only sign in through the web
 portal. Choosing a boot target — for example rolling back to the previous
 version — never requires a password, but altering boot parameters does.
 
+### Secure Boot is not supported
+
+Lemonseed runs with UEFI **Secure Boot disabled**, by design. Enabling it
+would mean enrolling our own signing keys in each PC's firmware setup — a step
+that requires a monitor and keyboard attached to the appliance, which is not
+how Lemonseed is used; there is no way to do it headlessly (the full analysis
+lives in [roadmap/M10/2026-12-28.SECURE-BOOT.md](./roadmap/M10/2026-12-28.SECURE-BOOT.md)).
+So **disable Secure Boot before installing**. What you give up is protection
+against someone booting other media on the same, intact PC — covered below by
+a BIOS supervisor password instead. Everything else described here (signed
+updates, encryption at rest, the locked-down console) does not depend on it.
+
 ## What is still risky, and what you can do
 
 Honest list; none of these are hidden, and most have practical mitigations.
 
 | Risk | What it means | What you can do |
 | ---- | ------------- | --------------- |
-| Someone boots the PC from other media | With Secure Boot off, an attacker who boots a USB stick from the firmware menu on the *same, intact* PC can run software that reads the disk while the system is up — or attack the running system. | Set a **BIOS supervisor password** and disable **legacy/CSM boot** in the firmware setup, so only the installed drive (and a stick you choose) can boot. |
+| Someone boots the PC from other media | An attacker who boots a USB stick from the firmware menu on the *same, intact* PC can run software that reads the disk while the system is up — or attack the running system. (Lemonseed does not support Secure Boot, so this case is not closed cryptographically.) | Set a **BIOS supervisor password** and disable **legacy/CSM boot** in the firmware setup, so only the installed drive (and a stick you choose) can boot. |
 | Physical access to a running box | While Lemonseed is powered on and unlocked, the data is readable by anything running on it. | Treat the box like an unlocked computer: put it somewhere physically controlled, and power it off when it is out of your hands. |
 | An attacker on your network | Plain HTTP means someone on your LAN could impersonate the login page or the appliance. | Keep the appliance on a home network you control (a standard WPA2/WPA3-protected router is enough); avoid using it over guest or shared networks. |
 | A household admin | An admin can view the Hardware password in the portal and manage all accounts. Admins can do a lot by design. | Only promote household members you trust to admin. |
