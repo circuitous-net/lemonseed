@@ -6,6 +6,18 @@
 
 **Context:** Hermes Agent gateway + profiles run in a single Docker container (no `docker.sock`, no nested Docker). Profiles need execution isolation, background-job support, predictable per-user resource behavior, and a memory backend that replaces flat-file `MEMORY.md`/`USER.md`. The auth proxy handles HTTP access; this proposal covers agent _execution_ and the shared Hindsight memory service.
 
+**Companion design:** [`2026-12-29.UNIFIED-CHAT.md`](2026-12-29.UNIFIED-CHAT.md) specifies the
+multi-user **chat surface** on top of exactly this backend — the portal chat page over the
+Hermes Runs API, its identity/provisioning wiring (CP nginx forwards `X-Forwarded-User` /
+`X-Forwarded-Groups`; the browser never holds a Hermes credential), rustfs object storage for
+uploads/generations with prefix-scoped engine credentials and reference-counted GC, the
+generation relay for stock diffusion engines (#43), and OWUI cutover (big-bang, no migration
+tooling). Where this doc and that doc overlap, this doc owns backend mechanics (profiles, SSH
+sidecar, Hindsight, SOUL.md, model policy rendering); the unified-chat doc owns everything in
+front of the gateway's HTTP API. Architecture diagram source/render:
+[`unified-chat-architecture.dot`](unified-chat-architecture.dot) /
+[`unified-chat-architecture.svg`](unified-chat-architecture.svg).
+
 ---
 
 ## 1. Decision summary
